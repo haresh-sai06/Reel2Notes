@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+dist/
+build/
+
+# Environment & local secrets
+.env
+
+# Runtime data
+data/inbox/
+data/cache/
+data/vault/
+data/concepts/
+data/reel2notes.db
+data/reel2notes.db-*
+*.bak

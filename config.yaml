@@ -1,0 +1,74 @@
+# reel2notes configuration.
+# All model names and thresholds live here, never in code.
+# Paths are relative to the directory you run `python -m reel2notes` from.
+
+paths:
+  inbox: data/inbox
+  cache: data/cache
+  vault: data/vault
+  database: data/reel2notes.db
+
+whisper:
+  model_size: small        # faster-whisper model name or local model directory
+  compute_type: float16    # e.g. float16, int8_float16, int8, float32
+  device: auto             # auto | cuda | cpu
+  language: null           # null = auto-detect
+  beam_size: 5
+
+ollama:
+  base_url: http://127.0.0.1:11434
+  writer_model: qwen2.5:7b-instruct   # must exist locally: `ollama pull qwen2.5:7b-instruct`
+  understanding_model: qwen2.5vl:3b   # local VLM (3B/4B vision): `ollama pull qwen2.5vl:3b`
+  embedding_model: nomic-embed-text   # local embedding model: `ollama pull nomic-embed-text`
+  resolve_model: qwen2.5:7b-instruct  # LLM for canonical title + same/related/new + prereqs
+  verify_model: qwen2.5:7b-instruct   # fresh-context verifier (separate call; no writer reasoning)
+  request_timeout_seconds: 300
+  keep_alive: "5m"         # keep model loaded across a stage
+  unload_keep_alive: 0     # unload model after stage
+
+llm:
+  max_retries: 2           # retries on schema-invalid LLM output, then job failed
+  temperature: 0.1
+
+ffmpeg:
+  binary: ffmpeg
+  audio_sample_rate: 16000 # 16 kHz
+  audio_channels: 1        # mono
+
+frames:
+  scene_threshold: 0.4   # ffmpeg scene-change score; always include first + last frame
+  max_frames: 12         # cap per reel (keep first + last, evenly sample middle)
+  phash_threshold: 5     # perceptual-hash hamming distance for near-duplicate drop
+  jpeg_quality: 2        # ffmpeg -q:v; lower = better
+  max_long_edge: 1024    # JPEG long-edge max, no upscale
+
+ocr:
+  engine: paddleocr      # paddleocr | rapidocr
+  fallback_engine: rapidocr
+  device: cpu            # cpu | gpu; prefer CPU when GPU memory is contested
+  min_confidence: 0.5    # drop OCR blocks below this
+  language: en
+
+understand:
+  max_frames: 6            # up to N frames sent to the VLM
+
+write:
+  deep_level_backend: local   # local | api; api sends only the deep-level prompt to api_model
+  api_model: ""               # API model name when deep_level_backend=api (never hardcoded)
+  api_base_url: https://api.openai.com/v1
+  api_key_env: REEL2NOTES_API_KEY   # API key read from this env var; never hardcoded
+
+resolve:
+  cosine_threshold: 0.82   # candidate threshold for existing-concept search
+  top_k: 5                 # candidates considered for the LLM decision
+  max_secondary: 3         # up to 3 secondary concepts
+  max_prerequisites: 6     # ordered, max 6
+  concepts_dir: data/concepts   # flat numpy index (index.npy + meta.json)
+
+stages:
+  max_attempts: 3          # per-stage retries: failed re-selected while attempts < max_attempts
+  base_backoff_seconds: 1.0
+  backoff_cap_seconds: 30.0
+  watch_interval_seconds: 30.0
+
+video_extensions: [.mp4, .mov, .mkv, .webm, .avi, .m4v]
