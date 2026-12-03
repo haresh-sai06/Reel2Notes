@@ -1,0 +1,33 @@
+# reel2notes GPU batch worker.
+# Base: NVIDIA CUDA + cuDNN runtime, Ubuntu 22.04. Requires NVIDIA Container Toolkit on host.
+FROM nvidia/cuda:12.4.1-cudnn-runtime-ubuntu22.04
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    DEBIAN_FRONTEND=noninteractive \
+    REEL2NOTES_PATHS_INBOX=/data/inbox \
+    REEL2NOTES_PATHS_CACHE=/data/cache \
+    REEL2NOTES_PATHS_VAULT=/data/vault \
+    REEL2NOTES_PATHS_DATABASE=/data/reel2notes.db \
+    REEL2NOTES_RESOLVE_CONCEPTS_DIR=/data/concepts \
+    REEL2NOTES_OLLAMA_BASE_URL=http://ollama:11434
+
+WORKDIR /app
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        python3.11 python3.11-venv python3-pip ffmpeg git ca-certificates \
+    && python3.11 -m venv /opt/venv \
+    && rm -rf /var/lib/apt/lists/*
+
+ENV PATH="/opt/venv/bin:$PATH"
+
+COPY pyproject.toml README.md ./
+COPY src ./src
+COPY config.yaml /app/config.yaml
+
+# GPU-ready speech + OCR + anki (names/thresholds still in config.yaml; no scraping)
+RUN pip install --no-cache-dir ".[ocr,anki]"
+
+# Batch mode: new jobs -> all stages in order -> idle; GPU lock file; restart-safe
+CMD ["python", "-m", "reel2notes", "--config", "/app/config.yaml", "worker", "--interval", "30"]

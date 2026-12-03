@@ -1,0 +1,99 @@
+# reel2notes local containerization.
+#   docker compose up -d                 # api + worker(GPU); host Ollama if reachable
+#   docker compose --profile ollama up -d  # also run Ollama in a container (GPU)
+#
+# Volumes: data/ (inbox/cache/vault/db/concepts) + ollama model cache + config.
+# Config: ./config.yaml (read-only) + env overrides (REEL2NOTES_*). No scraping.
+name: reel2notes
+
+services:
+  # ---------------- local API + web UI ----------------
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    image: reel2notes-api:local
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8000:8000"   # bind localhost only; no auth
+    volumes:
+      - ./data:/data
+      - ./config.yaml:/app/config.yaml:ro
+      - reel2notes-cache:/root/.cache   # model/tooling cache
+    env_file:
+      - .env
+    environment:
+      REEL2NOTES_OLLAMA_BASE_URL: ${REEL2NOTES_OLLAMA_BASE_URL:-http://ollama:11434}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # use host Ollama: REEL2NOTES_OLLAMA_BASE_URL=http://host.docker.internal:11434
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/jobs',timeout=3).status==200 else 1)\""]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  # ---------------- GPU batch worker ----------------
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.worker
+    image: reel2notes-worker:local
+    restart: unless-stopped
+    volumes:
+      - ./data:/data
+      - ./config.yaml:/app/config.yaml:ro
+      - ollama-models:/root/.ollama
+      - reel2notes-cache:/root/.cache
+    env_file:
+      - .env
+    environment:
+      REEL2NOTES_OLLAMA_BASE_URL: ${REEL2NOTES_OLLAMA_BASE_URL:-http://ollama:11434}
+      NVIDIA_VISIBLE_DEVICES: all
+      NVIDIA_DRIVER_CAPABILITIES: compute,utility
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    # GPU lock file lives in shared /data/cache/.gpu.lock (one GPU stage at a time)
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD-SHELL", "python -m reel2notes status || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+  # ---------------- Ollama (optional; else use host Ollama) ----------------
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ["ollama"]   # `docker compose --profile ollama up -d`; else point REEL2NOTES_OLLAMA_BASE_URL at host
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:11434:11434"
+    volumes:
+      - ollama-models:/root/.ollama     # model cache
+    environment:
+      NVIDIA_VISIBLE_DEVICES: all
+      NVIDIA_DRIVER_CAPABILITIES: compute,utility
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD-SHELL", "ollama list || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+volumes:
+  ollama-models:
+  reel2notes-cache:

@@ -1,0 +1,25 @@
+# reel2notes API + web UI (CPU; no local GPU model needed for this process).
+FROM python:3.11-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    REEL2NOTES_PATHS_INBOX=/data/inbox \
+    REEL2NOTES_PATHS_CACHE=/data/cache \
+    REEL2NOTES_PATHS_VAULT=/data/vault \
+    REEL2NOTES_PATHS_DATABASE=/data/reel2notes.db \
+    REEL2NOTES_RESOLVE_CONCEPTS_DIR=/data/concepts
+
+WORKDIR /app
+
+# app + web UI
+COPY pyproject.toml README.md ./
+COPY src ./src
+COPY web ./web
+COPY config.yaml /app/config.yaml
+
+RUN pip install --no-cache-dir ".[api]"
+
+EXPOSE 8000
+# bind 127.0.0.1 inside container is for local; compose maps host 127.0.0.1
+CMD ["python", "-m", "reel2notes", "--config", "/app/config.yaml", "serve", "--port", "8000"]
