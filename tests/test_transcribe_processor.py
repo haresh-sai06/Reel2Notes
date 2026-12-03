@@ -40,7 +40,7 @@ class _FakeWhisper:
     def _unload(self) -> None:
         self.unloaded = True
 
-    def transcribe(self, audio: str, beam_size: int, language: str | None):
+    def transcribe(self, audio: str, beam_size: int, language: str | None, task: str = "transcribe"):
         self.calls += 1
         segs = [
             SimpleNamespace(start=0.0, end=1.0, text=" hello "),

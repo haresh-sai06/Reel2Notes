@@ -132,6 +132,20 @@ def _build_parser() -> argparse.ArgumentParser:
     serve = sub.add_parser("serve", help="run local FastAPI service + web UI (127.0.0.1 only)")
     serve.add_argument("--port", type=int, default=8000)
 
+    eval_gold = sub.add_parser("eval-gold", help="regression: run gold set, report hit-rate/OCR-sim/grounding/sec")
+    eval_gold.add_argument("--gold-dir", type=Path, default=Path("evals/gold"))
+    eval_gold.add_argument("--work-dir", type=Path, default=Path("data/eval-work"))
+    eval_gold.add_argument("--output", type=Path, default=None)
+
+    cmp = sub.add_parser("eval-compare", help="config comparison over the gold set")
+    cmp.add_argument("--gold-dir", type=Path, default=Path("evals/gold"))
+    cmp.add_argument("--work-dir", type=Path, default=Path("data/eval-compare"))
+    cmp.add_argument("--set", dest="sets", action="append", default=[], help="name=key=value (repeatable) or preset name")
+    cmp.add_argument("--output", type=Path, default=None)
+
+    retain = sub.add_parser("retain", help="retention job + disk usage report")
+    retain.add_argument("--dry-run", action="store_true")
+
     worker = sub.add_parser("worker", help="batch worker: new jobs -> run all stages in order, then idle")
     worker.add_argument("--interval", type=float, default=30.0)
     worker.add_argument("--once", action="store_true", help="single pass, no loop")
@@ -178,6 +192,37 @@ def main(argv: list[str] | None = None) -> int:
         main_serve(args.config, port=args.port)  # manages its own connections
         return 0
 
+    if args.command == "eval-gold":
+        from reel2notes.evals import load_gold_set, run_eval
+
+        cases = load_gold_set(args.gold_dir)
+        report = run_eval(cfg, cases, logger, args.work_dir, args.gold_dir / "reels")
+        text = report.render("gold-set eval")
+        print(text)
+        if args.output:
+            args.output.write_text(text, encoding="utf-8")
+        return 0
+
+    if args.command == "eval-compare":
+        from reel2notes.evals import CONFIG_PRESETS, load_gold_set, parse_value, run_config_comparison
+
+        cases = load_gold_set(args.gold_dir)
+        variants: dict[str, list[tuple[str, object]]] = {}
+        for spec in args.sets:
+            if spec in CONFIG_PRESETS:
+                variants[spec] = list(CONFIG_PRESETS[spec])
+                continue
+            name, _, kv = spec.partition("=")
+            key, _, val = kv.partition("=")
+            variants.setdefault(name, []).append((key, parse_value(val)))
+        if not variants:
+            variants = {k: list(v) for k, v in CONFIG_PRESETS.items()}
+        text = run_config_comparison(cfg, cases, logger, args.work_dir, args.gold_dir / "reels", variants)
+        print(text)
+        if args.output:
+            args.output.write_text(text, encoding="utf-8")
+        return 0
+
     if args.command == "worker":
         from reel2notes.stages.worker import run_worker
 
@@ -198,6 +243,13 @@ def main(argv: list[str] | None = None) -> int:
 def _dispatch(
     args: argparse.Namespace, cfg: AppConfig, conn: sqlite3.Connection, parser: argparse.ArgumentParser
 ) -> int:
+    if args.command == "retain":
+        from reel2notes.stages.retention import run_retention
+
+        report = run_retention(cfg, conn, logger, dry_run=args.dry_run)
+        print(report.render())
+        return 0
+
     if args.command == "status":
         _print_status(conn)
         return 0

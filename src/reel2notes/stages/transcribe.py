@@ -108,10 +108,16 @@ def unload_whisper(model: Any, logger: object) -> None:
 
 
 def run_whisper(
-    model: Any, audio_path: Path, beam_size: int, language: str | None
+    model: Any, audio_path: Path, beam_size: int, language: str | None, *, task: str = "transcribe"
 ) -> tuple[list[Segment], str | None, float | None]:
-    """Transcribe audio; collect segments with timestamps, detected language, duration."""
-    segments_iter, info = model.transcribe(str(audio_path), beam_size=beam_size, language=language)
+    """Transcribe; collect segments with timestamps, language, duration.
+
+    `task="translate"` → translate-to-English output; `language=None` → auto-detect.
+    Detected language still recorded. No-speech/music -> empty segments.
+    """
+    segments_iter, info = model.transcribe(
+        str(audio_path), beam_size=beam_size, language=language, task=task
+    )
     segments: list[Segment] = []
     for idx, seg in enumerate(segments_iter):
         segments.append(
@@ -168,7 +174,8 @@ class TranscribeProcessor:
             )
 
         segments, language, duration = run_whisper(
-            ctx.resources["whisper"], audio_path, cfg.whisper.beam_size, cfg.whisper.language
+            ctx.resources["whisper"], audio_path, cfg.whisper.beam_size, cfg.whisper.language,
+            task=("translate" if cfg.whisper.translate_to_english else "transcribe"),
         )
         transcript = Transcript(
             sha256=sha256,

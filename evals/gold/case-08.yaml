@@ -1,0 +1,7 @@
+﻿id: case-08
+reel_file: "case-08.mp4"        # drop your saved reel here as evals/gold/reels/case-08.mp4 (NOT scraped)
+expected_key_concepts: []   # HAND-WRITE expected key concepts (e.g. ["KV cache", "CAP theorem"])
+expected_code: []           # HAND-WRITE verbatim code snippets shown in the reel (if any)
+language: null              # optional; null=auto-detect; e.g. en, hi, ta; translate_to_english separate
+notes: ""                   # your notes
+curated: false              # set true once you've hand-verified expectations

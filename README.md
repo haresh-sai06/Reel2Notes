@@ -37,6 +37,10 @@ Phase 10: containerized - `docker-compose` (api + worker[GPU] + optional ollama)
 volumes, env+config, healthchecks, restart, GPU lock, `reel2notes worker`
 batch mode, `REEL2NOTES_*` env overrides. Windows + optional AWS appendix.
 
+Phase 11: trustworthy - gold set + regression (`eval-gold`), config comparison
+(`eval-compare`), prompt-file versioning in frontmatter, edge cases, retention
+(`retain` + disk usage), `whisper.translate_to_english`.
+
 No scraping, no downloading from Instagram. Manual ingestion only.
 
 ## Requirements
@@ -127,7 +131,12 @@ python -m reel2notes run --stage understand --compare     # text-only vs with-fr
 
 # --- Phase 5: resolve (concept graph) ---
 python -m reel2notes run --stage resolve
-python -m reel2notes run --stage verify                                # Phase 7: fresh-context fact-check
+python -m reel2notes run --stage verify
+
+# --- Phase 11: trustworthy ---
+python -m reel2notes eval-gold [--gold-dir evals\gold] [--work-dir data\eval-work] [--output report.md]
+python -m reel2notes eval-compare [--set whisper-medium --set whisper-large]   # + vlm-3b/4b, writer-8b-local/api-deep, name=key=value
+python -m reel2notes retain [--dry-run]                                        # retention + disk usage                                # Phase 7: fresh-context fact-check
 
 # --- Phase 8: publish + Anki ---
 python -m reel2notes run --stage publish

@@ -29,6 +29,7 @@ def wikilink(name: str) -> str:
 def build_frontmatter(
     *, title: str, aliases: list[str], tags: list[str], status: str, grounding_score: float,
     sources: list[str], prerequisites: list[str], related: list[str], created: str, updated: str,
+    prompt_versions: dict[str, str] | None = None,
 ) -> str:
     """Obsidian-compatible YAML frontmatter. Wikilinks preserved. Pure."""
     fm = {
@@ -42,6 +43,7 @@ def build_frontmatter(
         "related": related,
         "created": created,
         "updated": updated,
+        "prompt_versions": prompt_versions or {},
     }
     return yaml.safe_dump(fm, sort_keys=False, allow_unicode=True).strip()
 
@@ -84,6 +86,16 @@ def commit_note(vault: Path, relpaths: list[str], message: str) -> bool:
 
 
 # ---------- vault rebuild ----------
+
+def _note_prompt_versions(note_md: str) -> dict[str, str]:
+    if note_md.startswith("---"):
+        parts = note_md.split("---", 2)
+        if len(parts) >= 3:
+            fm = yaml.safe_load(parts[1]) or {}
+            if isinstance(fm, dict) and isinstance(fm.get("prompt_versions"), dict):
+                return {str(k): str(v) for k, v in fm["prompt_versions"].items()}
+    return {}
+
 
 def _read_fm(path: Path) -> dict:
     try:
@@ -198,10 +210,11 @@ class PublishProcessor:
         created = str(existing.get("created") or _now())
         updated = _now()
 
+        prompt_versions = _note_prompt_versions(note_md)
         fm = build_frontmatter(
             title=title, aliases=sorted({a for a in aliases if a}), tags=tags, status=status,
             grounding_score=grounding, sources=sources, prerequisites=prereq_links,
-            related=related, created=created, updated=updated,
+            related=related, created=created, updated=updated, prompt_versions=prompt_versions,
         )
         body = extract_body_without_frontmatter(note_md)
         concept_md = f"---\n{fm}\n---\n\n{body.strip()}\n"

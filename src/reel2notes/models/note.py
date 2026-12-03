@@ -36,3 +36,4 @@ class NoteFrontmatter(BaseModel):
     sha256: str = Field(min_length=64, max_length=64)
     created: str = Field(min_length=1)
     status: Literal["draft"] = "draft"
+    prompt_versions: dict[str, str] = Field(default_factory=dict)  # sha256 of each prompt file

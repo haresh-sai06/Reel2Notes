@@ -46,7 +46,7 @@ def candidate_times(duration: float | None, scene_times: list[float], epsilon: f
         clamped = [t for t in clamped if t <= duration]
     result: list[float] = []
     for t in clamped:
-        if not result or t - result[-1] > epsilon:
+        if not result or t - result[-1] >= epsilon:
             result.append(t)
     return result or [0.0]
 

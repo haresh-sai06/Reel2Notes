@@ -73,6 +73,7 @@ def test_frontmatter_obsidian_compatible() -> None:
         "sha256": SHA,
         "created": "2026-01-01T00:00:00+00:00",
         "status": "draft",
+        "prompt_versions": {},
     }
 
 

@@ -18,7 +18,8 @@ class WhisperConfig(BaseModel):
     model_size: str = Field(min_length=1)
     compute_type: str = Field(min_length=1)
     device: str = Field(default="auto", min_length=1)
-    language: str | None = None  # null = auto-detect
+    language: str | None = None  # null = auto-detect; e.g. "en","hi","ta",... 
+    translate_to_english: bool = Field(default=False)  # Whisper task="translate"
     beam_size: int = Field(default=5, ge=1)
 
 
@@ -51,6 +52,12 @@ class FramesConfig(BaseModel):
     phash_threshold: int = Field(default=5, ge=0, le=64)  # hamming; lower = stricter dedup
     jpeg_quality: int = Field(default=2, ge=1, le=31)  # ffmpeg -q:v; lower = better
     max_long_edge: int = Field(default=1024, ge=1)
+
+
+class RetentionConfig(BaseModel):
+    max_age_days: float = Field(default=30.0, ge=0.0)
+    delete_processed_videos: bool = True
+    delete_old_caches: bool = True
 
 
 class WriteConfig(BaseModel):
@@ -98,6 +105,7 @@ class AppConfig(BaseModel):
     understand: UnderstandConfig = Field(default_factory=UnderstandConfig)
     resolve: ResolveConfig = Field(default_factory=ResolveConfig)
     write: WriteConfig = Field(default_factory=WriteConfig)
+    retention: RetentionConfig = Field(default_factory=RetentionConfig)
     stages: StagesConfig = Field(default_factory=StagesConfig)
     video_extensions: list[str] = Field(
         default_factory=lambda: [".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v"]

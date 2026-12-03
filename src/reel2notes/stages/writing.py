@@ -24,6 +24,7 @@ from reel2notes.models.understanding import UnderstandingDocument
 from reel2notes.models.writing import BeginnerNote, DeepNote, IntermediateNote
 from reel2notes.stages.common import StageResult, free_gpu_memory, stage_span, write_text_atomic
 from reel2notes.stages.pipeline import active_order, requires_of
+from reel2notes.stages.prompt_version import prompt_versions
 from reel2notes.stages.write import render_frontmatter, slugify
 
 _TEMPLATES_DIR = Path(__file__).parent.parent / "templates"
@@ -314,6 +315,7 @@ def run_write_stage(
                 fm = NoteFrontmatter(
                     title=title, source_file=inp.source_file, sha256=sha,
                     created=datetime.now(timezone.utc).isoformat(), status="draft",
+                    prompt_versions=prompt_versions(),  # sha256 of each prompt file
                 )
                 markdown = render_note_markdown(title, fm, beginner, intermediate, deep)
 
