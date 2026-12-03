@@ -1,0 +1,135 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from reel2notes.api import create_app
+from reel2notes.config import AppConfig
+
+SHA_NOTE = "kv-cache"
+
+
+def _cfg(tmp_path: Path) -> AppConfig:
+    return AppConfig.model_validate(
+        {
+            "paths": {"inbox": str(tmp_path / "inbox"), "cache": str(tmp_path / "cache"),
+                      "vault": str(tmp_path / "vault"), "database": str(tmp_path / "d.db")},
+            "whisper": {"model_size": "small", "compute_type": "float16"},
+            "ollama": {"base_url": "http://127.0.0.1:11434", "writer_model": "w", "embedding_model": "nomic-embed-text"},
+            "resolve": {"concepts_dir": str(tmp_path / "concepts")},
+        }
+    )
+
+
+@pytest.fixture()
+def client(tmp_path: Path) -> TestClient:
+    app = create_app(_cfg(tmp_path))
+    return TestClient(app)
+
+
+def test_upload_same_hash_check_and_caption(client: TestClient, tmp_path: Path) -> None:
+    payload = b"fake-video-bytes"
+    # two different filenames, same bytes
+    files = [
+        ("files", ("a.mp4", payload, "video/mp4")),
+        ("files", ("b.mp4", payload, "video/mp4")),  # duplicate hash, different name
+    ]
+    res = client.post("/upload", files=files, data={"caption": "my caption"})
+    assert res.status_code == 200
+    j = res.json()
+    assert len(j["added"]) == 1 and len(j["duplicates"]) == 1  # same hash check
+    assert j["caption"] == "my caption"
+    # re-upload same bytes again -> duplicate
+    res2 = client.post("/upload", files=[("files", ("c.mp4", payload, "video/mp4"))], data={"caption": ""})
+    assert res2.json()["added"] == [] and len(res2.json()["duplicates"]) == 1
+
+    jobs = client.get("/jobs").json()
+    assert len(jobs) == 1
+    sha = jobs[0]["sha256"]
+    assert jobs[0]["caption"] == "my caption"
+    assert len(jobs[0]["stages"]) == 8  # all stages pending
+    # written into inbox, not scraped
+    assert list((tmp_path / "inbox").iterdir())
+
+
+def test_jobs_detail_and_retry(client: TestClient, tmp_path: Path) -> None:
+    payload = b"video-bytes-123"
+    client.post("/upload", files=[("files", ("r.mp4", payload, "video/mp4"))], data={"caption": ""})
+    sha = client.get("/jobs").json()[0]["sha256"]
+
+    detail = client.get(f"/jobs/{sha}").json()
+    assert detail["sha256"] == sha and "stages" in detail
+    assert client.get("/jobs/" + "0" * 64).status_code == 404
+
+    r = client.post(f"/jobs/{sha}/retry").json()
+    assert r["sha256"] == sha and "reset_failed_stages" in r
+    assert client.post("/jobs/" + "0" * 64 + "/retry").status_code == 404
+
+
+def test_notes_listing_and_detail(client: TestClient, tmp_path: Path) -> None:
+    vault = tmp_path / "vault"
+    (vault / "concepts").mkdir(parents=True)
+    (vault / "concepts" / (SHA_NOTE + ".md")).write_text(
+        "---\ntitle: KV cache\nstatus: needs_review\ngrounding_score: 0.8\ntags: [explainer]\n"
+        f"sources: ['[[sources/{'a'*64}]]']\n---\n\n# KV cache\n\n# Beginner\n\n## Definition\n\n[reel] x\n\n# Deep\n\ny\n",
+        encoding="utf-8",
+    )
+    notes = client.get("/notes").json()
+    assert any(n["slug"] == SHA_NOTE and n["title"] == "KV cache" and n["status"] == "needs_review" for n in notes)
+
+    one = client.get(f"/notes/{SHA_NOTE}").json()
+    assert one["title"] == "KV cache"
+    assert "# Beginner" in one["body"] and one["markdown"].startswith("---")
+    assert client.get("/notes/nope").status_code == 404
+
+
+def test_review_queue_semantics_via_notes(client: TestClient, tmp_path: Path) -> None:
+    vault = tmp_path / "vault"
+    (vault / "concepts").mkdir(parents=True)
+    (vault / "concepts" / "a.md").write_text("---\ntitle: A\nstatus: needs_review\n---\n# A\n", encoding="utf-8")
+    (vault / "concepts" / "b.md").write_text("---\ntitle: B\nstatus: published\n---\n# B\n", encoding="utf-8")
+    notes = client.get("/notes").json()
+    needs = [n for n in notes if n["status"] == "needs_review"]
+    assert len(needs) == 1 and needs[0]["slug"] == "a"
+
+
+def test_run_starts_background(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    called = {"n": 0}
+
+    def fake_run_all(*a: object, **k: object) -> list:
+        called["n"] += 1
+        return []
+
+    import reel2notes.api as api
+
+    monkeypatch.setattr(api, "run_all", fake_run_all)
+    res = client.post("/run")
+    assert res.status_code == 200 and res.json()["status"] == "started"
+    assert called["n"] == 1  # background task ran (TestClient waits)
+
+
+def test_search_requires_query_and_handles_no_index(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    assert client.get("/search?q=").status_code == 400
+
+    class _FakeEmbed:
+        def __init__(self, **kw: object) -> None: ...
+
+        def embed(self, model: str, text: str, keep_alive: object = None) -> list[float]:
+            return [1.0, 0.0, 0.0]
+
+        def unload(self, model: str, keep_alive: int = 0) -> None: ...
+
+    import reel2notes.api as api
+
+    monkeypatch.setattr(api, "OllamaClient", _FakeEmbed)
+    res = client.get("/search?q=cache")
+    assert res.status_code == 200
+    assert res.json()["query"] == "cache" and res.json()["matches"] == []  # empty index
+
+
+def test_root_serves_ui_if_present(client: TestClient) -> None:
+    r = client.get("/")
+    # UI mounted if web/ exists; otherwise 404
+    assert r.status_code in (200, 404)
