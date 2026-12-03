@@ -1,0 +1,35 @@
+{% import "_macros.j2" as m %}
+{#- INTERMEDIATE level -#}
+# Intermediate
+
+## How it works
+
+{% for step in note.how_it_works -%}
+{{ loop.index }}. [{{ step.source }}] {{ step.text }}
+{% endfor %}
+
+## Trade-offs
+
+{{ m.paragraphs(note.trade_offs) }}
+
+## Working code
+
+{% if note.working_code -%}
+{% for c in note.working_code -%}
+[{{ c.source }}] {{ c.what_it_does }}
+```{{ c.language }}
+{{ c.code }}
+```
+{% endfor -%}
+{% else -%}
+_No working code in this reel._
+{% endif %}
+
+## Common mistakes
+
+{{ m.paragraphs(note.common_mistakes) }}
+
+## When NOT to use it
+
+{{ m.paragraphs(note.when_not_to_use) }}
+{{ m.conflicts_section(note.conflicts) }}

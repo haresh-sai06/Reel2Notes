@@ -1,0 +1,37 @@
+{% import "_macros.j2" as m %}
+{#- DEEP level -#}
+# Deep
+
+## Internals
+
+{{ m.paragraphs(note.internals) }}
+
+## Formal definition
+
+{{ m.paragraphs(note.formal_definition) }}
+
+## Edge cases and failure modes
+
+{{ m.paragraphs(note.edge_cases) }}
+
+## Performance / complexity
+
+{{ m.paragraphs(note.performance) }}
+
+## Further reading
+
+{% if note.further_reading -%}
+{% for r in note.further_reading -%}
+- {{ r }}
+{% endfor -%}
+{% else -%}
+- search for: <terms>
+{% endif %}
+
+## Interview-style questions
+
+{% for q in note.interview_questions -%}
+{{ loop.index }}. **{{ q.question }}**
+   - Answer outline: {{ q.answer_outline }}
+{% endfor -%}
+{{ m.conflicts_section(note.conflicts) }}

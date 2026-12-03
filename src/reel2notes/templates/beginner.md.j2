@@ -1,0 +1,30 @@
+{% import "_macros.j2" as m %}
+{#- BEGINNER level -#}
+# Beginner
+
+## Definition
+
+{{ m.paragraphs(note.definition) }}
+
+## Intuition
+
+{{ m.paragraphs(note.intuition) }}
+
+## Analogy
+
+[{{ note.analogy.source }}] {{ note.analogy.text }}
+
+## Tiny example
+
+[{{ note.tiny_example.source }}] {{ note.tiny_example.text }}
+
+## Why it matters
+
+{{ m.paragraphs(note.why_it_matters) }}
+
+## Self-check questions
+
+{% for q in note.self_check_questions -%}
+{{ loop.index }}. {{ q }}
+{% endfor -%}
+{{ m.conflicts_section(note.conflicts) }}

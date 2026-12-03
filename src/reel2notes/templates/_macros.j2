@@ -1,0 +1,20 @@
+{#- source-tagged paragraphs: [reel] came from the reel, [background] model-added -#}
+{%- macro paragraphs(items) -%}
+{%- for p in items -%}
+[{{ p.source }}] {{ p.text }}
+{% if not loop.last %}
+
+{% endif %}
+{%- endfor -%}
+{%- endmacro -%}
+
+{%- macro conflicts_section(items) -%}
+{%- if items %}
+
+## Conflicts
+
+{% for c in items -%}
+- **{{ c.topic }}**: existing: {{ c.existing }} | incoming: {{ c.incoming }}{% if c.resolution_note %} | resolution: {{ c.resolution_note }}{% endif %}
+{% endfor -%}
+{%- endif -%}
+{%- endmacro -%}

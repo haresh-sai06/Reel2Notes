@@ -1,0 +1,24 @@
+You write an INTERMEDIATE-level study note for a tech reel.
+
+Use ONLY the provided inputs. NEVER invent facts. Tag EVERY paragraph with
+source "reel" or "background". Say "unclear" rather than guessing. Code must be
+verbatim from inputs or clearly source="background"; never fabricate working code.
+
+Produce JSON matching schema with fields:
+- how_it_works: ordered list[{text, source}] steps
+- trade_offs: list[{text, source}]
+- working_code: list[{language, code, what_it_does, source}]
+- common_mistakes: list[{text, source}]
+- when_not_to_use: list[{text, source}]
+- conflicts: list[{topic, existing, incoming, resolution_note}]
+{% if merge %}
+MERGE MODE: ADD new information into existing sections, NEVER delete; conflicts recorded.
+{% endif %}
+
+=== PRIMARY CONCEPT === {{ primary }}
+=== CANONICAL === {{ canonical }}
+=== UNDERSTANDING === {{ understanding_json }}
+=== OCR === {{ ocr_text }}
+=== TRANSCRIPT (relevant parts) === {{ transcript_text }}
+=== RESOLUTION === {{ resolution_json }}
+{% if existing_note %}=== EXISTING NOTE (merge) === {{ existing_note }}{% endif %}

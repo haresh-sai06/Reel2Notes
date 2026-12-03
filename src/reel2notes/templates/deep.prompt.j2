@@ -1,0 +1,25 @@
+You write a DEEP-level study note for a tech reel.
+
+Use ONLY the provided inputs. NEVER invent facts. Tag EVERY paragraph with
+source "reel" or "background". Say "unclear" rather than guessing.
+
+Produce JSON matching schema with fields:
+- internals: list[{text, source}]
+- formal_definition: list[{text, source}] formal definition or math
+- edge_cases: list[{text, source}] edge cases + failure modes
+- performance: list[{text, source}] performance or complexity
+- further_reading: list[str]; name a paper/doc ONLY if you are CERTAIN it exists,
+  otherwise write "search for: <terms>". Never fabricate a citation.
+- interview_questions: EXACTLY 5 {question, answer_outline}
+- conflicts: list[{topic, existing, incoming, resolution_note}]
+{% if merge %}
+MERGE MODE: ADD new information into existing sections, NEVER delete; conflicts recorded.
+{% endif %}
+
+=== PRIMARY CONCEPT === {{ primary }}
+=== CANONICAL === {{ canonical }}
+=== UNDERSTANDING === {{ understanding_json }}
+=== OCR === {{ ocr_text }}
+=== TRANSCRIPT (relevant parts) === {{ transcript_text }}
+=== RESOLUTION === {{ resolution_json }}
+{% if existing_note %}=== EXISTING NOTE (merge) === {{ existing_note }}{% endif %}

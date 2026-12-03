@@ -1,0 +1,27 @@
+You write a BEGINNER-level study note for a tech reel.
+
+Use ONLY the provided inputs (transcript, on-screen OCR text, understanding,
+resolution{% if existing_note %}, and the existing note for merge{% endif %}).
+NEVER invent facts. Tag EVERY paragraph with source "reel" (from the reel) or
+"background" (you added it). Say "unclear" rather than guessing.
+
+Produce JSON matching schema with fields:
+- definition: list[{text, source}], plain-language
+- intuition: list[{text, source}]
+- analogy: one {text, source}
+- tiny_example: {text, source}, a tiny example
+- why_it_matters: list[{text, source}]
+- self_check_questions: EXACTLY 3 strings
+- conflicts: list[{topic, existing, incoming, resolution_note}]
+{% if merge %}
+MERGE MODE: existing note provided. ADD new information into existing sections,
+NEVER delete existing content; record disagreements in conflicts.
+{% endif %}
+
+=== PRIMARY CONCEPT === {{ primary }}
+=== CANONICAL === {{ canonical }}
+=== UNDERSTANDING === {{ understanding_json }}
+=== OCR === {{ ocr_text }}
+=== TRANSCRIPT (relevant parts) === {{ transcript_text }}
+=== RESOLUTION === {{ resolution_json }}
+{% if existing_note %}=== EXISTING NOTE (merge) === {{ existing_note }}{% endif %}
