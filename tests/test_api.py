@@ -161,3 +161,18 @@ def test_upload_url_downloads_and_dedups(client: TestClient, monkeypatch: pytest
     assert r2.status_code == 200
     assert r2.json()["added"] == []
     assert len(r2.json()["duplicates"]) == 1
+
+
+def test_settings_get(client: TestClient) -> None:
+    r = client.get("/api/settings")
+    assert r.status_code == 200
+    data = r.json()
+    assert "ollama_base_url" in data
+    assert "writer_model" in data
+    assert "llm_backend" in data
+
+
+def test_export_anki_endpoint(client: TestClient) -> None:
+    r = client.post("/export-anki")
+    assert r.status_code == 200
+    assert len(r.content) > 0

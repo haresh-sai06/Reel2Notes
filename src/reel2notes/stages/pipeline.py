@@ -14,6 +14,7 @@ from reel2notes.db import (
 )
 from reel2notes.models.job import STAGE_ORDER, Stage, Video, previous_stage
 from reel2notes.stages.common import StageResult, free_gpu_memory, stage_span
+from reel2notes.ui.events import bus
 
 
 class UnknownStage(RuntimeError):
@@ -176,21 +177,58 @@ def _attempt(
         mark_running(ctx.conn, sha256, stage)
         if callable(info):
             info("job_started", stage=str(stage), sha256=sha256, source_file=video.path)
+        bus.emit(
+            {
+                "type": "job_started",
+                "sha256": sha256,
+                "stage": str(stage),
+                "source_file": video.path,
+                "ts": time.time(),
+            }
+        )
         outcome = proc.process(ctx, video)
     except Exception as exc:  # noqa: BLE001 - mark failed, keep batch going
         reason = f"{type(exc).__name__}: {exc}"
         _safe_mark_failed(ctx.conn, sha256, stage, reason)
         result.failed += 1
+        bus.emit(
+            {
+                "type": "job_failed",
+                "sha256": sha256,
+                "stage": str(stage),
+                "source_file": video.path,
+                "reason": reason,
+                "ts": time.time(),
+            }
+        )
         if callable(warning):
             warning("job_failed", stage=str(stage), sha256=sha256, source_file=video.path, reason=reason)
         return False
     mark_succeeded(ctx.conn, sha256, stage)
     if outcome.skipped:
         result.skipped += 1
+        bus.emit(
+            {
+                "type": "job_skipped_cached",
+                "sha256": sha256,
+                "stage": str(stage),
+                "source_file": video.path,
+                "ts": time.time(),
+            }
+        )
         if callable(info):
             info("job_skipped_cached", stage=str(stage), sha256=sha256, source_file=video.path)
     else:
         result.processed += 1
+        bus.emit(
+            {
+                "type": "job_succeeded",
+                "sha256": sha256,
+                "stage": str(stage),
+                "source_file": video.path,
+                "ts": time.time(),
+            }
+        )
         if callable(info):
             info("job_succeeded", stage=str(stage), sha256=sha256, source_file=video.path)
     return True
