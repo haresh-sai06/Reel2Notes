@@ -426,6 +426,7 @@ apt-get install -y python3-venv python3-pip ffmpeg git
 snap install aws-cli --classic
 
 mkdir -p /opt/reel2notes/data
+ln -sfn /opt/reel2notes/data /data
 cd /opt/reel2notes
 aws s3 cp s3://{bucket}/deploy/reel2notes-deploy.tar.gz /tmp/reel2notes-deploy.tar.gz
 tar -xzf /tmp/reel2notes-deploy.tar.gz -C /opt/reel2notes
@@ -485,6 +486,7 @@ ollama pull {cfg.ollama.writer_model}
 ollama pull {cfg.ollama.embedding_model}
 
 mkdir -p /opt/reel2notes/data
+ln -sfn /opt/reel2notes/data /data
 cd /opt/reel2notes
 aws s3 cp s3://{bucket}/deploy/reel2notes-deploy.tar.gz /tmp/reel2notes-deploy.tar.gz
 tar -xzf /tmp/reel2notes-deploy.tar.gz -C /opt/reel2notes
