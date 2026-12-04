@@ -1,4 +1,7 @@
 {
+  "framework": null,
+  "buildCommand": "",
+  "outputDirectory": ".",
   "rewrites": [
     { "source": "/static/(.*)", "destination": "/$1" },
     { "source": "/health", "destination": "http://16.112.191.77/health" },
