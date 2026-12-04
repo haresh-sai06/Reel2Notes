@@ -496,6 +496,71 @@
         if (body.includes(title)) { active = key; break; }
       }
 
+      function renderMarkdown(md) {
+        const blocks = [];
+        let text = String(md || "").replace(/\r\n/g, "\n");
+        // Extract fenced code blocks
+        text = text.replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, (_, lang, code) => {
+          const i = blocks.length;
+          blocks.push(`<pre><code class="lang-${esc(lang)}">${esc(code.trimEnd())}</code></pre>`);
+          return `\n@@BLOCK_${i}@@\n`;
+        });
+        // Extract <details><summary>...</summary>...</details>
+        text = text.replace(/<details>\s*<summary>([\s\S]*?)<\/summary>([\s\S]*?)<\/details>/gi, (_, sum, inner) => {
+          const i = blocks.length;
+          blocks.push(`<details class="doc-details"><summary>${inlineMd(sum.trim())}</summary><div class="doc-details-body">${inlineMd(inner.trim())}</div></details>`);
+          return `\n@@BLOCK_${i}@@\n`;
+        });
+
+        function inlineMd(s) {
+          let h = esc(s);
+          h = h.replace(/`([^`]+)`/g, "<code>$1</code>");
+          h = h.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+          h = h.replace(/\*([^*]+)\*/g, "<em>$1</em>");
+          h = h.replace(/\[\[([^\]]+)\]\]/g, '<span class="tag" style="background:var(--border);color:var(--text)">$1</span>');
+          h = h.replace(/\[reel\]/g, '<span class="tag reel">reel</span>');
+          h = h.replace(/\[background\]/g, '<span class="tag bg">background</span>');
+          h = h.replace(/\[needs-check\]/g, '<span class="tag conflict">needs-check</span>');
+          return h;
+        }
+
+        const lines = text.split("\n");
+        const out = [];
+        let listType = null;
+        const closeList = () => {
+          if (listType) { out.push(`</${listType}>`); listType = null; }
+        };
+
+        for (const rawLine of lines) {
+          const line = rawLine.trimEnd();
+          if (!line.trim()) { closeList(); continue; }
+          const blk = line.trim().match(/^@@BLOCK_(\d+)@@$/);
+          if (blk) { closeList(); out.push(blocks[Number(blk[1])]); continue; }
+          if (line.startsWith("### ")) { closeList(); out.push(`<h3>${inlineMd(line.slice(4))}</h3>`); continue; }
+          if (line.startsWith("## ")) { closeList(); out.push(`<h2>${inlineMd(line.slice(3))}</h2>`); continue; }
+          if (line.startsWith("# ")) { closeList(); out.push(`<h1>${inlineMd(line.slice(2))}</h1>`); continue; }
+          if (line.startsWith("> ")) { closeList(); out.push(`<div class="doc-conflict">${inlineMd(line.slice(2))}</div>`); continue; }
+          const ul = line.match(/^\s*[-*]\s+(.+)$/);
+          if (ul) {
+            if (listType !== "ul") { closeList(); listType = "ul"; out.push("<ul>"); }
+            out.push(`<li>${inlineMd(ul[1])}</li>`);
+            continue;
+          }
+          const ol = line.match(/^\s*\d+\.\s+(.+)$/);
+          if (ol) {
+            if (listType !== "ol") { closeList(); listType = "ol"; out.push("<ol>"); }
+            out.push(`<li>${inlineMd(ol[1])}</li>`);
+            continue;
+          }
+          closeList();
+          out.push(`<p>${inlineMd(line)}</p>`);
+        }
+        closeList();
+        return out.join("\n");
+      }
+
+      window._renderMarkdown = renderMarkdown;
+
       function sectionFor(key) {
         const title = levels[key];
         let idx = body.indexOf(title);
@@ -503,7 +568,7 @@
         let rest = body.slice(idx + title.length);
         const next = rest.search(/\n# (Beginner|Intermediate|Deep)/);
         const content = (next >= 0 ? rest.slice(0, next) : rest).trim();
-        return `<div class="doc-section">${esc(content)}</div>`;
+        return `<div class="doc-section">${renderMarkdown(content)}</div>`;
       }
 
       const fm = note.frontmatter || {};
@@ -697,9 +762,9 @@
       let rest = body.slice(idx + levels[key].length);
       const next = rest.search(/\n# (Beginner|Intermediate|Deep)/);
       const content = (next >= 0 ? rest.slice(0, next) : rest).trim();
-      $("#docBody").innerHTML = `<div class="doc-section">${esc(content)}</div>`;
-      $$(".doc-tab").forEach((el) => el.classList.remove("active"));
-      event && event.target && event.target.classList.add("active");
+      const html = window._renderMarkdown ? window._renderMarkdown(content) : esc(content);
+      $("#docBody").innerHTML = `<div class="doc-section">${html}</div>`;
+      $$(".doc-tab").forEach((el) => el.classList.toggle("active", el.textContent.trim().toLowerCase() === key));
     },
     copyNote: () => {
       const text = (state.currentNote && state.currentNote.markdown) || "";
