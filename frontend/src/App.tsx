@@ -474,7 +474,9 @@ export default function App() {
               </label>
               <div className="pt-1 border-t border-white/[0.06] flex items-center justify-between gap-2">
                 <a
-                  href={bookmarkletHref}
+                  ref={(el) => {
+                    if (el) el.setAttribute("href", bookmarkletHref);
+                  }}
                   onClick={(e) => e.preventDefault()}
                   title="Drag this link to your bookmarks bar"
                   className="text-[11px] px-2 py-1 rounded bg-amber-400/10 text-amber-300 border border-amber-400/25 hover:bg-amber-400/20 truncate"
