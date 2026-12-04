@@ -1,15 +1,24 @@
 from __future__ import annotations
 
 import hashlib
+import json
+import os
 import re
+import shutil
 import sqlite3
+import subprocess
+import sys
+import tempfile
 import threading
+import urllib.request
 from pathlib import Path
 from typing import Any
 
 from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
 
 from reel2notes.config import AppConfig, load_config
 from reel2notes.db import (
@@ -30,12 +39,52 @@ from reel2notes.stages.ingest import ingest_inbox
 from reel2notes.stages.pipeline import run_all
 from reel2notes.stages.publish import extract_body_without_frontmatter
 
-_WEB_DIR = Path(__file__).resolve().parent.parent.parent / "web"
+_REPO_WEB = Path(__file__).resolve().parent.parent.parent / "web"
+_WEB_DIR = _REPO_WEB if _REPO_WEB.exists() else (Path.cwd() / "web")
 _RUN_LOCK = threading.Lock()
+
+
+class UploadUrlRequest(BaseModel):
+    url: str = Field(min_length=1)
+    caption: str = ""
+    cookies_from_browser: str = ""
+    auto_run: bool = False
+
+
+def _download_with_cobalt(url: str, dest_dir: Path, cobalt_url: str) -> Path:
+    """Resolve and download media URL via a self-hosted Cobalt instance."""
+    endpoint = cobalt_url.rstrip("/") + "/"
+    req = urllib.request.Request(
+        endpoint,
+        data=json.dumps({"url": url}).encode("utf-8"),
+        headers={"Accept": "application/json", "Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=45) as resp:
+        payload = json.loads(resp.read().decode("utf-8"))
+    stream_url = payload.get("url")
+    if not stream_url:
+        raise RuntimeError(f"cobalt returned {payload.get('status')}: {payload.get('error', payload)}")
+    filename = _safe_name(payload.get("filename") or f"reel_{hashlib.sha256(url.encode()).hexdigest()[:12]}.mp4")
+    if not Path(filename).suffix:
+        filename = f"{filename}.mp4"
+    dest = dest_dir / filename
+    media_req = urllib.request.Request(stream_url, headers={"User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(media_req, timeout=120) as mresp, dest.open("wb") as fh:
+        shutil.copyfileobj(mresp, fh)
+    if not dest.exists() or dest.stat().st_size == 0:
+        raise RuntimeError("cobalt stream returned empty file")
+    return dest
 
 
 def create_app(cfg: AppConfig) -> FastAPI:
     app = FastAPI(title="reel2notes", description="Local-first saved-reel study notes")
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["*"],
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
 
     cfg.paths.inbox.mkdir(parents=True, exist_ok=True)
     cfg.paths.cache.mkdir(parents=True, exist_ok=True)
@@ -43,15 +92,28 @@ def create_app(cfg: AppConfig) -> FastAPI:
     cfg.paths.database.parent.mkdir(parents=True, exist_ok=True)
 
     def _conn() -> sqlite3.Connection:
-        conn = connect(cfg.paths.database)
-        reset_stale_running(conn)
-        return conn
+        return connect(cfg.paths.database)
+
+    # Reset any stale `running` rows from a crashed process once at startup,
+    # not on every HTTP poll (which would clobber an active CLI/worker run).
+    _startup_conn = _conn()
+    try:
+        reset_stale_running(_startup_conn)
+    finally:
+        _startup_conn.close()
+
+    # ---------------- health ----------------
+    @app.get("/health")
+    def health() -> dict[str, str]:
+        return {"status": "ok"}
 
     # ---------------- upload ----------------
     @app.post("/upload")
     async def upload(
+        background: BackgroundTasks,
         files: list[UploadFile] = File(...),
         caption: str = Form(""),
+        auto_run: bool = Form(False),
     ) -> dict[str, Any]:
         """Multiple video files + optional caption text. Same SHA-256 check as CLI."""
         conn = _conn()
@@ -74,7 +136,81 @@ def create_app(cfg: AppConfig) -> FastAPI:
             ingest_inbox(cfg, conn)  # no-op for already-added; catches anything new
         finally:
             conn.close()
-        return {"added": added, "duplicates": duplicates, "caption": caption}
+        if auto_run and added:
+            background.add_task(_run_batch, cfg)
+        return {"added": added, "duplicates": duplicates, "caption": caption, "auto_started": bool(auto_run and added)}
+
+    @app.post("/upload-url")
+    def upload_url(req: UploadUrlRequest, background: BackgroundTasks) -> dict[str, Any]:
+        """Download a reel URL via Cobalt (if configured) or yt-dlp into inbox, deduplicated by SHA-256."""
+        url = req.url.strip()
+        if not (url.startswith("http://") or url.startswith("https://")):
+            raise HTTPException(status_code=400, detail="url must start with http:// or https://")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            downloaded: Path | None = None
+            cobalt_err: str | None = None
+            cobalt_url = os.environ.get("REEL2NOTES_COBALT_URL", "").strip()
+            if cobalt_url and not req.cookies_from_browser.strip():
+                try:
+                    downloaded = _download_with_cobalt(url, tmp_dir, cobalt_url)
+                except Exception as exc:  # noqa: BLE001
+                    cobalt_err = str(exc)
+
+            if downloaded is None:
+                cmd = [
+                    sys.executable, "-m", "yt_dlp",
+                    "--no-playlist",
+                    "-f", "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/b",
+                    "--merge-output-format", "mp4",
+                    "-o", str(tmp_dir / "%(id)s.%(ext)s"),
+                ]
+                if req.cookies_from_browser.strip():
+                    cmd += ["--cookies-from-browser", req.cookies_from_browser.strip()]
+                else:
+                    cookies_file = cfg.paths.inbox.parent / "cookies.txt"
+                    if cookies_file.exists():
+                        cmd += ["--cookies", str(cookies_file)]
+                cmd.append(url)
+                proc = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=180)
+                if proc.returncode != 0:
+                    err = (proc.stderr or proc.stdout or "yt-dlp failed").strip()[-400:]
+                    detail = f"download failed: {err}"
+                    if cobalt_err:
+                        detail = f"cobalt ({cobalt_err}) & yt-dlp ({err})"
+                    raise HTTPException(status_code=400, detail=detail)
+                files = [p for p in tmp_dir.iterdir() if p.is_file()]
+                if not files:
+                    raise HTTPException(status_code=400, detail="yt-dlp produced no output file")
+                downloaded = files[0]
+
+            data = downloaded.read_bytes()
+            sha256 = hashlib.sha256(data).hexdigest()
+
+            conn = _conn()
+            try:
+                if video_exists(conn, sha256):
+                    return {"added": [], "duplicates": [downloaded.name], "caption": req.caption, "auto_started": False}
+                safe = _safe_name(downloaded.name)
+                dest = cfg.paths.inbox / safe
+                if dest.exists():
+                    dest = cfg.paths.inbox / f"{dest.stem}_{sha256[:8]}{dest.suffix}"
+                shutil.move(str(downloaded), str(dest))
+                if add_video(conn, sha256, str(dest), caption=req.caption):
+                    ingest_inbox(cfg, conn)
+                    if req.auto_run:
+                        background.add_task(_run_batch, cfg)
+                    return {
+                        "added": [sha256],
+                        "duplicates": [],
+                        "caption": req.caption,
+                        "filename": dest.name,
+                        "auto_started": req.auto_run,
+                    }
+                return {"added": [], "duplicates": [downloaded.name], "caption": req.caption, "auto_started": False}
+            finally:
+                conn.close()
 
     # ---------------- jobs ----------------
     @app.get("/jobs")
@@ -162,6 +298,9 @@ def create_app(cfg: AppConfig) -> FastAPI:
     web_dir = _WEB_DIR
     if web_dir.exists():
         app.mount("/static", StaticFiles(directory=str(web_dir)), name="static")
+        assets_dir = web_dir / "assets"
+        if assets_dir.exists():
+            app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="assets")
 
         @app.get("/", response_class=HTMLResponse)
         def index() -> HTMLResponse:

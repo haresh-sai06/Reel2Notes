@@ -9,7 +9,7 @@ shipped; `case-01..10.yaml` are starter scaffolds — **hand-write** expectation
 ```
 evals/gold/case-01.yaml ... case-10.yaml   # GoldCase
 evals/gold/reels/<id>.mp4                  # your saved reel (matches reel_file)
-evals/gold_set.py -> reel2notes.evals      # harness + metrics
+src/reel2notes/evals.py                 # harness + metrics (load_gold_set, concept_hit_rate, ocr_code_similarity, run_eval, run_config_comparison)
 ```
 
 ## GoldCase

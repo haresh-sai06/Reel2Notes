@@ -133,3 +133,31 @@ def test_root_serves_ui_if_present(client: TestClient) -> None:
     r = client.get("/")
     # UI mounted if web/ exists; otherwise 404
     assert r.status_code in (200, 404)
+
+
+def test_health_endpoint(client: TestClient) -> None:
+    r = client.get("/health")
+    assert r.status_code == 200
+    assert r.json() == {"status": "ok"}
+
+
+def test_upload_url_downloads_and_dedups(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    import subprocess
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    def _fake_run(cmd: list[str], **_kw: object) -> SimpleNamespace:
+        out_tmpl = cmd[cmd.index("-o") + 1]
+        out_file = Path(out_tmpl.replace("%(id)s.%(ext)s", "reel123.mp4"))
+        out_file.write_bytes(b"fake-reel-bytes")
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", _fake_run)
+    r1 = client.post("/upload-url", json={"url": "https://www.instagram.com/reel/abc/", "caption": "cap"})
+    assert r1.status_code == 200
+    assert len(r1.json()["added"]) == 1
+
+    r2 = client.post("/upload-url", json={"url": "https://www.instagram.com/reel/abc/"})
+    assert r2.status_code == 200
+    assert r2.json()["added"] == []
+    assert len(r2.json()["duplicates"]) == 1

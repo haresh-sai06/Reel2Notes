@@ -1,0 +1,15 @@
+{
+  "buildCommand": "npx vite build --outDir dist",
+  "outputDirectory": "dist",
+  "rewrites": [
+    { "source": "/health", "destination": "http://YOUR_API_HOST/health" },
+    { "source": "/jobs", "destination": "http://YOUR_API_HOST/jobs" },
+    { "source": "/jobs/(.*)", "destination": "http://YOUR_API_HOST/jobs/$1" },
+    { "source": "/notes", "destination": "http://YOUR_API_HOST/notes" },
+    { "source": "/notes/(.*)", "destination": "http://YOUR_API_HOST/notes/$1" },
+    { "source": "/upload", "destination": "http://YOUR_API_HOST/upload" },
+    { "source": "/upload-url", "destination": "http://YOUR_API_HOST/upload-url" },
+    { "source": "/search", "destination": "http://YOUR_API_HOST/search" },
+    { "source": "/run", "destination": "http://YOUR_API_HOST/run" }
+  ]
+}

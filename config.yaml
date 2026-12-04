@@ -10,8 +10,8 @@ paths:
 
 whisper:
   model_size: small        # faster-whisper model name or local model directory
-  compute_type: float16    # e.g. float16, int8_float16, int8, float32
-  device: auto             # auto | cuda | cpu
+  compute_type: int8       # e.g. float16, int8_float16, int8, float32
+  device: cpu              # auto | cuda | cpu
   language: null           # null = auto-detect
   beam_size: 5
 
@@ -57,6 +57,11 @@ write:
   api_model: ""               # API model name when deep_level_backend=api (never hardcoded)
   api_base_url: https://api.openai.com/v1
   api_key_env: REEL2NOTES_API_KEY   # API key read from this env var; never hardcoded
+
+quality_loop:
+  min_grounding_score: 0.8
+  max_rewrite_loops: 1
+  reroute_on_high_severity: true
 
 resolve:
   cosine_threshold: 0.82   # candidate threshold for existing-concept search
