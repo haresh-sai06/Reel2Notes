@@ -422,7 +422,7 @@ set -uxo pipefail
 trap 'aws s3 sync /opt/reel2notes/data s3://{bucket}/data || true; curl -sS -X POST {serve_url}/sync-pull || true; shutdown -h now' EXIT
 
 apt-get update -y
-apt-get install -y python3.11 python3.11-venv python3-pip ffmpeg git
+apt-get install -y python3-pip ffmpeg git
 snap install aws-cli --classic
 
 mkdir -p /opt/reel2notes/data
