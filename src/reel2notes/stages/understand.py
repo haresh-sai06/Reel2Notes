@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from reel2notes.config import AppConfig
+from reel2notes.llm import make_llm_client
 from reel2notes.llm.ollama_client import OllamaClient
 from reel2notes.llm.validate import run_with_retries
 from reel2notes.models.artifacts import FramesDocument, OcrDocument
@@ -86,10 +87,12 @@ class UnderstandProcessor:
 
     def setup(self, ctx: StageContext) -> None:
         cfg = ctx.cfg
-        ctx.resources["client"] = OllamaClient(
-            base_url=cfg.ollama.base_url, timeout_seconds=cfg.ollama.request_timeout_seconds
+        ctx.resources["client"] = (
+            make_llm_client(cfg)
+            if cfg.llm.backend == "api"
+            else OllamaClient(base_url=cfg.ollama.base_url, timeout_seconds=cfg.ollama.request_timeout_seconds)
         )
-        ctx.resources["model"] = cfg.ollama.understanding_model
+        ctx.resources["model"] = cfg.llm.api_model if cfg.llm.backend == "api" else cfg.ollama.understanding_model
 
     def process(self, ctx: StageContext, video: Video) -> ProcessOutcome:
         cfg = ctx.cfg

@@ -11,6 +11,7 @@ import yaml
 
 from reel2notes.config import AppConfig
 from reel2notes.db import mark_failed, mark_running, mark_succeeded, select_runnable
+from reel2notes.llm import effective_embedding_model, make_llm_client
 from reel2notes.llm.ollama_client import OllamaClient
 from reel2notes.llm.validate import run_with_retries
 from reel2notes.models.job import Stage, Video
@@ -203,8 +204,8 @@ def run_resolve_stage(
 
     rcfg = cfg.resolve
     max_attempts = max_attempts if max_attempts is not None else cfg.stages.max_attempts
-    resolve_model = cfg.ollama.resolve_model
-    embed_model = cfg.ollama.embedding_model
+    resolve_model = cfg.llm.api_model if cfg.llm.backend == "api" else cfg.ollama.resolve_model
+    embed_model = effective_embedding_model(cfg)
     keep_alive = cfg.ollama.keep_alive
     unload_keep_alive = cfg.ollama.unload_keep_alive
     max_retries = cfg.llm.max_retries
@@ -220,7 +221,11 @@ def run_resolve_stage(
                 info("nothing_to_do", stage=str(stage))
             return result
 
-        client = OllamaClient(base_url=cfg.ollama.base_url, timeout_seconds=cfg.ollama.request_timeout_seconds)
+        client = (
+            make_llm_client(cfg)
+            if cfg.llm.backend == "api"
+            else OllamaClient(base_url=cfg.ollama.base_url, timeout_seconds=cfg.ollama.request_timeout_seconds)
+        )
         index = FlatNumpyIndex(rcfg.concepts_dir)
         vault_names = scan_vault_names(cfg.paths.vault)
         failed_shas: set[str] = set()
