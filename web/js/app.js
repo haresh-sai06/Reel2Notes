@@ -489,12 +489,8 @@
       const body = note.body || note.markdown || "";
       // Extract level section
       const levels = { beginner: "# Beginner", intermediate: "# Intermediate", deep: "# Deep" };
-      let sectionHtml = "";
-      let active = "beginner";
-      // default to first available level
-      for (const [key, title] of Object.entries(levels)) {
-        if (body.includes(title)) { active = key; break; }
-      }
+      const available = Object.entries(levels).filter(([, h]) => body.includes(h)).map(([k]) => k);
+      let active = available.includes("deep") ? "deep" : (available[0] || "deep");
 
       function renderMarkdown(md) {
         const blocks = [];
@@ -503,6 +499,12 @@
         text = text.replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, (_, lang, code) => {
           const i = blocks.length;
           blocks.push(`<pre><code class="lang-${esc(lang)}">${esc(code.trimEnd())}</code></pre>`);
+          return `\n@@BLOCK_${i}@@\n`;
+        });
+        // Convert numbered question + Answer outline pairs into collapsible Q&A cards
+        text = text.replace(/^\s*(\d+\.)\s+\*\*([^*]+)\*\*\n\s*-\s*Answer outline:\s*(.+)$/gm, (_, num, q, ans) => {
+          const i = blocks.length;
+          blocks.push(`<details class="doc-details"><summary><span class="text-muted font-mono" style="margin-right:6px">${esc(num)}</span>${esc(q.trim())}</summary><div class="doc-details-body">${inlineMd(ans.trim())}</div></details>`);
           return `\n@@BLOCK_${i}@@\n`;
         });
         // Extract <details><summary>...</summary>...</details>
@@ -575,17 +577,18 @@
       return `
         <div class="doc-viewer">
           <div class="doc-header">
+            <h1 class="doc-title">${esc(note.title || note.slug)}</h1>
             <div class="doc-meta">
+              <span class="badge ok">Deep Dive</span>
               <span class="badge">${esc(note.status || "draft")}</span>
               <span class="badge">grounding ${(note.grounding_score != null ? Number(note.grounding_score).toFixed(2) : "—")}</span>
               ${Array.isArray(note.tags) ? note.tags.map((t) => `<span class="badge" style="background:var(--border);color:var(--text-muted)">${esc(t)}</span>`).join(" ") : ""}
               <span class="text-muted font-mono">${esc(shortSha(note.path || note.slug))}</span>
             </div>
+            ${available.length > 1 ? `
             <div class="doc-tabs">
-              <button class="doc-tab ${active === "beginner" ? "active" : ""}" onclick="app.setTab('beginner')">Beginner</button>
-              <button class="doc-tab ${active === "intermediate" ? "active" : ""}" onclick="app.setTab('intermediate')">Intermediate</button>
-              <button class="doc-tab ${active === "deep" ? "active" : ""}" onclick="app.setTab('deep')">Deep</button>
-            </div>
+              ${available.map((k) => `<button class="doc-tab ${active === k ? "active" : ""}" onclick="app.setTab('${k}')">${k.charAt(0).toUpperCase() + k.slice(1)}</button>`).join("")}
+            </div>` : ""}
           </div>
           <div class="doc-body" id="docBody">${sectionFor(active)}</div>
           <div class="doc-actions">

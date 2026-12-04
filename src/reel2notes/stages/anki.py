@@ -35,28 +35,27 @@ def key_definitions(beginner: BeginnerNote) -> list[str]:
 
 
 def extract_anki_cards(
-    title: str, beginner: BeginnerNote, deep: DeepNote
+    title: str, beginner: BeginnerNote | None, deep: DeepNote
 ) -> list[AnkiCard]:
     """Cards from self-check questions + interview questions + cloze key definitions. Pure."""
     cards: list[AnkiCard] = []
 
-    # self-check questions (no separate answer; verify against the note)
-    for q in beginner.self_check_questions:
-        cards.append(AnkiCard(front=q, back="(answer from your note; self-check)", kind="self_check"))
+    if beginner is not None:
+        for q in beginner.self_check_questions:
+            cards.append(AnkiCard(front=q, back="(answer from your note; self-check)", kind="self_check"))
 
     # interview-style questions with answer outlines
     for iq in deep.interview_questions:
         cards.append(AnkiCard(front=iq.question, back=iq.answer_outline, kind="interview"))
 
-    # cloze cards from key definitions (cloze out the concept term)
-    for definition in key_definitions(beginner):
-        cloze = make_cloze(definition, title)
-        if cloze is not None:
-            cards.append(AnkiCard(front="", back=definition, kind="cloze", cloze_text=cloze))
-        else:
-            # definition doesn't name the term; cloze out first clause as a key phrase
-            cloze2 = make_cloze(definition, definition.split(".")[0].strip(), number=1)
-            cards.append(AnkiCard(front="", back=definition, kind="cloze", cloze_text=cloze2 or definition))
+    if beginner is not None:
+        for definition in key_definitions(beginner):
+            cloze = make_cloze(definition, title)
+            if cloze is not None:
+                cards.append(AnkiCard(front="", back=definition, kind="cloze", cloze_text=cloze))
+            else:
+                cloze2 = make_cloze(definition, definition.split(".")[0].strip(), number=1)
+                cards.append(AnkiCard(front="", back=definition, kind="cloze", cloze_text=cloze2 or definition))
 
     return cards
 
@@ -136,9 +135,9 @@ def export_anki(vault: Path, cache: Path, output_path: Path) -> Path:
         sha = _sha_from_sources(fm)
         beginner_raw = _load_level(cache / sha, "beginner") if sha else None
         deep_raw = _load_level(cache / sha, "deep") if sha else None
-        if beginner_raw is None or deep_raw is None:
+        if deep_raw is None:
             continue
-        beginner = BeginnerNote.model_validate(beginner_raw)
+        beginner = BeginnerNote.model_validate(beginner_raw) if beginner_raw is not None else None
         deep = DeepNote.model_validate(deep_raw)
 
         deck = genanki.Deck(stable_id(f"reel2notes::{title}"), f"reel2notes::{title}")

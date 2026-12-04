@@ -54,6 +54,7 @@ understand:
 
 write:
   deep_level_backend: local   # local | api; api sends only the deep-level prompt to api_model
+  single_deep_only: true      # generate only one enriched Deep note per reel
   api_model: ""               # API model name when deep_level_backend=api (never hardcoded)
   api_base_url: https://api.openai.com/v1
   api_key_env: REEL2NOTES_API_KEY   # API key read from this env var; never hardcoded
