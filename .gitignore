@@ -12,6 +12,11 @@ build/
 # Environment & local secrets
 .env
 
+# Frontend build / tooling
+frontend/node_modules/
+frontend/dist/
+frontend/.vercel/
+
 # Runtime data
 data/inbox/
 data/cache/

@@ -67,6 +67,12 @@ class WriteConfig(BaseModel):
     api_key_env: str = Field(default="REEL2NOTES_API_KEY", min_length=0)  # secret read from env; never hardcoded
 
 
+class QualityLoopConfig(BaseModel):
+    min_grounding_score: float = Field(default=0.8, ge=0.0, le=1.0)
+    max_rewrite_loops: int = Field(default=1, ge=0)
+    reroute_on_high_severity: bool = True
+
+
 class ResolveConfig(BaseModel):
     cosine_threshold: float = Field(default=0.82, ge=-1.0, le=1.0)  # candidate threshold
     top_k: int = Field(default=5, ge=1)  # candidates considered
@@ -105,6 +111,7 @@ class AppConfig(BaseModel):
     understand: UnderstandConfig = Field(default_factory=UnderstandConfig)
     resolve: ResolveConfig = Field(default_factory=ResolveConfig)
     write: WriteConfig = Field(default_factory=WriteConfig)
+    quality_loop: QualityLoopConfig = Field(default_factory=QualityLoopConfig)
     retention: RetentionConfig = Field(default_factory=RetentionConfig)
     stages: StagesConfig = Field(default_factory=StagesConfig)
     video_extensions: list[str] = Field(
