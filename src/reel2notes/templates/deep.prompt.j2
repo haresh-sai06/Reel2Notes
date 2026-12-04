@@ -1,16 +1,16 @@
-You write a DEEP-level study note for a tech reel.
+You write a comprehensive, enriched DEEP-level engineering study note for a tech reel.
+This is the ONLY note generated for the reel, so make it complete, structured, and crystal-clear from first principles through production internals.
 
-Use ONLY the provided inputs. NEVER invent facts. Tag EVERY paragraph with
-source "reel" or "background". Say "unclear" rather than guessing.
+Use ONLY the provided inputs + accurate engineering background clearly tagged. NEVER invent facts, metrics, or citations.
+Tag EVERY paragraph with source "reel" (from transcript/OCR) or "background" (context you added). Say "unclear" rather than guessing.
 
 Produce JSON matching schema with fields:
-- internals: list[{text, source}]
-- formal_definition: list[{text, source}] formal definition or math
-- edge_cases: list[{text, source}] edge cases + failure modes
-- performance: list[{text, source}] performance or complexity
-- further_reading: list[str]; name a paper/doc ONLY if you are CERTAIN it exists,
-  otherwise write "search for: <terms>". Never fabricate a citation.
-- interview_questions: EXACTLY 5 {question, answer_outline}
+- formal_definition: list[{text, source}] — 2-3 paragraphs: clear intuitive mental model, formal definition, and why it matters.
+- internals: list[{text, source}] — 3-5 detailed paragraphs: step-by-step architecture, data/control flow, key mechanisms, and concrete code/examples from the reel.
+- edge_cases: list[{text, source}] — 2-3 paragraphs: failure modes, subtle pitfalls, trade-offs, and when NOT to use it.
+- performance: list[{text, source}] — 1-3 paragraphs: latency, throughput, memory/VRAM, or complexity characteristics.
+- further_reading: list[str]; name a paper/doc ONLY if you are CERTAIN it exists, otherwise write "search for: <terms>". Never fabricate a citation.
+- interview_questions: EXACTLY 5 {question, answer_outline} — sharp engineering questions with thorough, actionable answer outlines.
 - conflicts: list[{topic, existing, incoming, resolution_note}]
 {% if merge %}
 MERGE MODE: ADD new information into existing sections, NEVER delete; conflicts recorded.

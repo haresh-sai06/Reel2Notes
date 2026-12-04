@@ -516,9 +516,16 @@ input:focus, select:focus, textarea:focus {
   overflow: hidden;
 }
 .doc-header {
-  padding: var(--space-5);
+  padding: var(--space-5) var(--space-6);
   border-bottom: 1px solid var(--border);
   background: var(--surface);
+}
+.doc-title {
+  margin: 0 0 var(--space-2);
+  font-size: 1.375rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--text);
 }
 .doc-meta {
   display: flex;

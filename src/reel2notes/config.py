@@ -67,6 +67,7 @@ class RetentionConfig(BaseModel):
 
 class WriteConfig(BaseModel):
     deep_level_backend: Literal["local", "api"] = "local"
+    single_deep_only: bool = False  # when True, generate only the enriched Deep pass
     api_model: str = Field(default="", min_length=0)  # API model name (config; never hardcoded)
     api_base_url: str = Field(default="https://api.openai.com/v1", min_length=0)
     api_key_env: str = Field(default="REEL2NOTES_API_KEY", min_length=0)  # secret read from env; never hardcoded

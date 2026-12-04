@@ -62,16 +62,16 @@ def build_prompt(level: str, context: dict[str, object], *, env: Environment | N
 
 
 def render_note_markdown(
-    title: str, fm: NoteFrontmatter, beginner: BeginnerNote, intermediate: IntermediateNote,
+    title: str, fm: NoteFrontmatter, beginner: BeginnerNote | None, intermediate: IntermediateNote | None,
     deep: DeepNote, *, env: Environment | None = None,
 ) -> str:
-    """Render three levels + frontmatter into one Obsidian note. Pure-ish."""
+    """Render levels + frontmatter into one Obsidian note. Pure-ish."""
     env = env or _jinja()
     return env.get_template("note.md.j2").render(
         title=title,
         frontmatter=render_frontmatter(fm),
-        beginner=render_level("beginner", beginner, env=env),
-        intermediate=render_level("intermediate", intermediate, env=env),
+        beginner=render_level("beginner", beginner, env=env) if beginner is not None else "",
+        intermediate=render_level("intermediate", intermediate, env=env) if intermediate is not None else "",
         deep=render_level("deep", deep, env=env),
     ).strip() + "\n"
 
@@ -268,13 +268,15 @@ def run_write_stage(
                 warning("job_failed", stage=str(stage), sha256=video.sha256, source_file=video.path, reason=reason)
 
         # ---- local writer pass: beginner + intermediate (+ deep if local) ----
+        single_deep = wcfg.single_deep_only
         try:
             for inp in inputs:
                 if inp.sha256 in failed:
                     continue
                 try:
-                    beginners[inp.sha256] = _generate_level_local(client, cfg, writer, "beginner", inp)  # type: ignore[assignment]
-                    intermediates[inp.sha256] = _generate_level_local(client, cfg, writer, "intermediate", inp)  # type: ignore[assignment]
+                    if not single_deep:
+                        beginners[inp.sha256] = _generate_level_local(client, cfg, writer, "beginner", inp)  # type: ignore[assignment]
+                        intermediates[inp.sha256] = _generate_level_local(client, cfg, writer, "intermediate", inp)  # type: ignore[assignment]
                     if not api_deep:
                         deeps[inp.sha256] = _generate_level_local(client, cfg, writer, "deep", inp)  # type: ignore[assignment]
                 except Exception as exc:  # noqa: BLE001
@@ -302,12 +304,12 @@ def run_write_stage(
             sha = inp.sha256
             if sha in failed:
                 continue
-            if sha not in beginners or sha not in intermediates or sha not in deeps:
+            if sha not in deeps or (not single_deep and (sha not in beginners or sha not in intermediates)):
                 _fail(inp.video, RuntimeError("missing a level output"))
                 continue
             try:
-                beginner = beginners[sha]
-                intermediate = intermediates[sha]
+                beginner = beginners.get(sha)
+                intermediate = intermediates.get(sha)
                 deep = deeps[sha]
 
                 if inp.merge and inp.target_note:
@@ -335,9 +337,10 @@ def run_write_stage(
                 write_dir = cache / sha / "write"
                 write_dir.mkdir(parents=True, exist_ok=True)
                 for level, model in (("beginner", beginner), ("intermediate", intermediate), ("deep", deep)):
-                    (write_dir / f"{level}.json").write_text(
-                        model.model_dump_json(indent=2), encoding="utf-8"  # type: ignore[attr-defined]
-                    )
+                    if model is not None:
+                        (write_dir / f"{level}.json").write_text(
+                            model.model_dump_json(indent=2), encoding="utf-8"  # type: ignore[attr-defined]
+                        )
                 (write_dir / "note.md").write_text(markdown, encoding="utf-8")
                 (cache / sha / "note.md").write_text(markdown, encoding="utf-8")
 
