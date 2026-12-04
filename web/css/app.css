@@ -92,26 +92,44 @@ code, pre, kbd {
 /* ---- Layout shell -------------------------------------------------------- */
 .app {
   display: flex;
-  height: 100vh;
+  width: 100vw;
+  height: 100dvh;
   overflow: hidden;
 }
 
 .sidebar {
-  position: fixed;
-  top: 0;
-  left: 0;
+  flex-shrink: 0;
   width: var(--sidebar-width);
-  height: 100vh;
+  height: 100%;
   background: var(--surface);
   border-right: 1px solid var(--border);
-  z-index: 100;
   display: flex;
   flex-direction: column;
-  transition: width var(--transition), transform var(--transition);
+  overflow-y: auto;
+  overflow-x: hidden;
+  transition: width var(--transition);
 }
 
 .sidebar.collapsed {
   width: var(--sidebar-width-collapsed);
+}
+
+.sidebar.collapsed .sidebar-brand,
+.sidebar.collapsed .nav-group-label,
+.sidebar.collapsed .sidebar-footer {
+  display: none;
+}
+
+.sidebar.collapsed .nav-item {
+  justify-content: center;
+  padding: var(--space-2);
+  font-size: 0;
+}
+
+.sidebar.collapsed .nav-item .icon {
+  font-size: 1rem;
+  width: auto;
+  height: auto;
 }
 
 .sidebar-header {
@@ -206,6 +224,8 @@ code, pre, kbd {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  height: 100%;
+  overflow: hidden;
 }
 
 .header {
@@ -241,8 +261,10 @@ code, pre, kbd {
 
 .view {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
-  padding: var(--space-5) var(--space-5) var(--space-8);
+  overflow-x: hidden;
+  padding: var(--space-5);
 }
 
 .empty-state {
@@ -401,9 +423,10 @@ code, pre, kbd {
 }
 
 /* ---- Table --------------------------------------------------------------- */
-.table-wrap { overflow-x: auto; border-radius: var(--radius); border: 1px solid var(--border); }
+.table-wrap { width: 100%; overflow-x: auto; }
 table.data {
   width: 100%;
+  table-layout: fixed;
   border-collapse: collapse;
   font-size: 0.8125rem;
 }
@@ -610,37 +633,37 @@ input:focus, select:focus, textarea:focus {
   font-size: 0.8125rem;
   font-weight: 600;
   color: var(--text);
-  padding: var(--space-2);
+  cursor: pointer;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  border-right: 1px solid var(--border);
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
+}
+.pipeline-reel:hover { color: var(--primary); }
+.pipeline-stage-td {
+  padding: var(--space-2) var(--space-1) !important;
+  text-align: center;
 }
 .pipeline-cell {
   position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: var(--space-1);
-  min-height: 56px;
+  gap: 4px;
 }
 .pipeline-cell.empty {
-  opacity: 0.3;
+  opacity: 0.4;
 }
 .pipeline-cell .cell-dot {
-  width: 10px;
-  height: 10px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
   background: #e5e7eb;
 }
-.pipeline-cell .cell-dot.ok { background: var(--success); box-shadow: 0 0 0 2px var(--surface); }
-.pipeline-cell .cell-dot.fail { background: var(--danger); box-shadow: 0 0 0 2px var(--surface); }
-.pipeline-cell .cell-dot.run { background: var(--primary); box-shadow: 0 0 0 2px var(--surface); animation: pulse 1.5s infinite; }
-.pipeline-cell .cell-dot.pend { background: #f3f4f6; }
-.pipeline-cell .cell-dot.skip { background: var(--info); box-shadow: 0 0 0 2px var(--surface); }
+.pipeline-cell .cell-dot.ok { background: var(--success); }
+.pipeline-cell .cell-dot.fail { background: var(--danger); }
+.pipeline-cell .cell-dot.run { background: var(--primary); animation: pulse 1.5s infinite; }
+.pipeline-cell .cell-dot.pend { background: #d1d5db; }
+.pipeline-cell .cell-dot.skip { background: var(--info); }
 .pipeline-cell .cell-label {
   font-size: 0.625rem;
   font-weight: 600;
@@ -649,8 +672,9 @@ input:focus, select:focus, textarea:focus {
   letter-spacing: 0.02em;
 }
 .pipeline-cell .progress-mini {
-  width: 70px;
-  height: 6px;
+  width: 100%;
+  max-width: 56px;
+  height: 5px;
   background: #e5e7eb;
   border-radius: 999px;
   overflow: hidden;
