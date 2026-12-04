@@ -419,10 +419,10 @@ def _launch_spot_worker(cfg: AppConfig, bucket: str) -> str | None:
 
         user_data = f"""#!/bin/bash
 set -uxo pipefail
-trap 'aws s3 sync /opt/reel2notes/data s3://{bucket}/data || true; curl -sS -X POST {serve_url}/sync-pull || true; shutdown -h now' EXIT
+trap 'aws s3 sync /opt/reel2notes/data s3://{bucket}/data || true; aws s3 cp /var/log/cloud-init-output.log s3://{bucket}/logs/last-worker.log || true; curl -sS -X POST {serve_url}/sync-pull || true; shutdown -h now' EXIT
 
 apt-get update -y
-apt-get install -y python3-pip ffmpeg git
+apt-get install -y python3-venv python3-pip ffmpeg git
 snap install aws-cli --classic
 
 mkdir -p /opt/reel2notes/data
@@ -431,7 +431,9 @@ aws s3 cp s3://{bucket}/deploy/reel2notes-deploy.tar.gz /tmp/reel2notes-deploy.t
 tar -xzf /tmp/reel2notes-deploy.tar.gz -C /opt/reel2notes
 aws s3 sync s3://{bucket}/data /opt/reel2notes/data
 
-python3 -m pip install --break-system-packages -q -e . rapidocr_onnxruntime genanki boto3
+python3 -m venv /opt/venv
+/opt/venv/bin/pip install -q --upgrade pip
+/opt/venv/bin/pip install -q -e . rapidocr_onnxruntime genanki boto3
 export REEL2NOTES_LLM_BACKEND=api
 export REEL2NOTES_LLM_API_MODEL={cfg.llm.api_model}
 export REEL2NOTES_LLM_API_EMBEDDING_MODEL={cfg.llm.api_embedding_model}
@@ -446,7 +448,7 @@ export REEL2NOTES_PATHS_VAULT=/opt/reel2notes/data/vault
 export REEL2NOTES_PATHS_DATABASE=/opt/reel2notes/data/reel2notes.db
 export REEL2NOTES_RESOLVE_CONCEPTS_DIR=/opt/reel2notes/data/concepts
 
-python3 -m reel2notes --config /opt/reel2notes/config.yaml worker --once
+/opt/venv/bin/python -m reel2notes --config /opt/reel2notes/config.yaml worker --once
 """
         resp = ec2.run_instances(
             ImageId=ami_id,
