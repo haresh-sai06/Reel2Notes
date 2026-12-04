@@ -16,7 +16,7 @@ from typing import Any
 
 from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -39,6 +39,7 @@ from reel2notes.stages.concept_index import FlatNumpyIndex
 from reel2notes.stages.ingest import ingest_inbox
 from reel2notes.stages.pipeline import run_all
 from reel2notes.stages.publish import extract_body_without_frontmatter
+from reel2notes.ui.events import bus
 
 _REPO_WEB = Path(__file__).resolve().parent.parent.parent / "web"
 _WEB_DIR = _REPO_WEB if _REPO_WEB.exists() else (Path.cwd() / "web")
@@ -304,6 +305,25 @@ def create_app(cfg: AppConfig) -> FastAPI:
         background.add_task(_run_batch, cfg)
         return {"status": "started", "stage": "all"}
 
+    @app.get("/api/progress/stream")
+    async def progress_stream() -> StreamingResponse:
+        """Server-sent events for live per-reel / per-stage pipeline progress.
+
+        Replays recent history on connect so a fresh UI snapshot is consistent,
+        then streams `job_started | job_succeeded | job_failed | job_skipped_cached`
+        events emitted by the synchronous pipeline (thread-safe bus).
+        """
+        async def event_generator() -> str:
+            async for payload in bus.subscribe():
+                yield f"data: {payload}\n\n"
+
+        return StreamingResponse(event_generator(), media_type="text/event-stream")
+
+    @app.get("/api/progress/history")
+    def progress_history() -> dict[str, Any]:
+        """Return recent progress events for initial UI hydration."""
+        return {"events": bus.history()}
+
     @app.post("/sync-pull")
     def sync_pull() -> dict[str, Any]:
         """Pull finished DB, vault, and concepts from S3 onto this serving node."""
@@ -312,6 +332,62 @@ def create_app(cfg: AppConfig) -> FastAPI:
             return {"status": "skipped", "reason": "REEL2NOTES_SPOT_BUCKET not set"}
         count = _s3_sync_pull(cfg, spot_bucket)
         return {"status": "ok", "downloaded_files": count}
+
+    # ---------------- anki export & settings ----------------
+    @app.post("/export-anki")
+    @app.get("/export-anki")
+    def export_anki_endpoint() -> FileResponse:
+        """Build an Anki .apkg from published vault notes and return it for download."""
+        from reel2notes.stages.anki import export_anki
+
+        out_dir = cfg.paths.cache / "_anki"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        out_path = out_dir / "reel2notes.apkg"
+        try:
+            export_anki(cfg.paths.vault, cfg.paths.cache, out_path)
+        except Exception as exc:  # noqa: BLE001
+            raise HTTPException(status_code=400, detail=f"Anki export failed: {exc}") from exc
+        return FileResponse(path=str(out_path), filename="reel2notes.apkg", media_type="application/octet-stream")
+
+    @app.get("/api/settings")
+    def get_settings() -> dict[str, Any]:
+        return {
+            "ollama_base_url": cfg.ollama.base_url,
+            "writer_model": cfg.ollama.writer_model,
+            "understanding_model": cfg.ollama.understanding_model,
+            "embedding_model": cfg.ollama.embedding_model,
+            "deep_level_backend": cfg.write.deep_level_backend,
+            "llm_backend": cfg.llm.backend,
+        }
+
+    @app.post("/api/settings")
+    def save_settings(payload: dict[str, Any]) -> dict[str, Any]:
+        import yaml
+
+        cfg_path = Path("config.yaml")
+        if not cfg_path.exists():
+            raise HTTPException(status_code=404, detail="config.yaml not found")
+        try:
+            raw = yaml.safe_load(cfg_path.read_text(encoding="utf-8")) or {}
+            if "ollama_base_url" in payload and payload["ollama_base_url"]:
+                raw.setdefault("ollama", {})["base_url"] = str(payload["ollama_base_url"]).strip()
+            if "writer_model" in payload and payload["writer_model"]:
+                raw.setdefault("ollama", {})["writer_model"] = str(payload["writer_model"]).strip()
+            if "understanding_model" in payload and payload["understanding_model"]:
+                raw.setdefault("ollama", {})["understanding_model"] = str(payload["understanding_model"]).strip()
+            if "embedding_model" in payload and payload["embedding_model"]:
+                raw.setdefault("ollama", {})["embedding_model"] = str(payload["embedding_model"]).strip()
+            if "deep_level_backend" in payload and payload["deep_level_backend"] in ("local", "api"):
+                raw.setdefault("write", {})["deep_level_backend"] = payload["deep_level_backend"]
+            if "llm_backend" in payload and payload["llm_backend"] in ("local", "api"):
+                raw.setdefault("llm", {})["backend"] = payload["llm_backend"]
+            AppConfig.model_validate(raw)
+            cfg_path.write_text(yaml.safe_dump(raw, sort_keys=False, allow_unicode=True), encoding="utf-8")
+        except OSError as exc:
+            raise HTTPException(status_code=400, detail=f"config.yaml is read-only: {exc}") from exc
+        except Exception as exc:  # noqa: BLE001
+            raise HTTPException(status_code=400, detail=f"invalid settings: {exc}") from exc
+        return {"status": "saved", "settings": get_settings()}
 
     # ---------------- UI ----------------
     web_dir = _WEB_DIR

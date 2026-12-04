@@ -1,13 +1,59 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>reel2notes</title>
-    <script type="module" crossorigin src="/assets/index-BxZsEv90.js"></script>
-    <link rel="stylesheet" crossorigin href="/assets/index-DAd9ewu8.css">
-  </head>
-  <body class="bg-[#111214] text-[#ECEEF2] antialiased selection:bg-amber-400/20 selection:text-amber-200">
-    <div id="root"></div>
-  </body>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>reel2notes — local-first study notes</title>
+<link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body>
+<div class="app">
+  <!-- Sidebar -->
+  <aside class="sidebar" id="sidebar">
+    <div class="sidebar-header">
+      <div class="sidebar-brand">reel<span class="brand-mark">2notes</span></div>
+      <button class="btn-collapse" id="btnCollapse" onclick="document.getElementById('sidebar').classList.toggle('collapsed')" title="Collapse">☰</button>
+    </div>
+    <nav class="nav">
+      <div class="nav-group">
+        <div class="nav-group-label">Pipeline</div>
+        <a class="nav-item active" data-route="dashboard" href="#/"><span class="icon">●</span> Dashboard</a>
+        <a class="nav-item" data-route="upload" href="#/upload"><span class="icon">⬇</span> Upload</a>
+        <a class="nav-item" data-route="pipeline" href="#/pipeline"><span class="icon">▦</span> Pipeline</a>
+      </div>
+      <div class="nav-group">
+        <div class="nav-group-label">Library</div>
+        <a class="nav-item" data-route="documents" href="#/documents"><span class="icon">📄</span> Documents</a>
+        <a class="nav-item" data-route="review" href="#/review"><span class="icon">⚠</span> Review queue</a>
+      </div>
+      <div class="nav-group">
+        <div class="nav-group-label">Tools</div>
+        <a class="nav-item" data-route="export" href="#/export"><span class="icon">📦</span> Export Anki</a>
+        <a class="nav-item" data-route="settings" href="#/settings"><span class="icon">⚙</span> Settings</a>
+      </div>
+    </nav>
+    <div class="sidebar-footer">
+      <div style="font-weight:600">Local · 127.0.0.1</div>
+      <div class="text-sm text-muted" id="connected-badge">connecting</div>
+    </div>
+  </aside>
+
+  <!-- Main -->
+  <div class="main">
+    <header class="header">
+      <div class="header-left">
+        <div class="breadcrumbs" id="breadcrumbs">reel2notes</div>
+      </div>
+      <div class="header-right gap-2">
+        <button class="btn btn-ghost" id="btnReconnect" onclick="app.runAll()">Run all stages</button>
+        <button class="btn btn-primary" onclick="location.href='#/upload'">Upload reel</button>
+      </div>
+    </header>
+    <div class="view" id="view"></div>
+  </div>
+
+  <div class="toast-container" id="toasts"></div>
+
+<script src="/static/js/app.js"></script>
+</body>
 </html>

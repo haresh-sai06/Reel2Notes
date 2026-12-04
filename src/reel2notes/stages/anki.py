@@ -120,9 +120,10 @@ def export_anki(vault: Path, cache: Path, output_path: Path) -> Path:
             "afmt": "{{FrontSide}}<hr id=answer>{{Back}}",
         }],
     )
-    cloze_model = genanki.ClozeModel(
+    cloze_model = genanki.Model(
         stable_id("reel2notes-cloze"),
         "reel2notes Cloze",
+        model_type=genanki.Model.CLOZE,
         fields=[{"name": "Text"}, {"name": "Back Extra"}],
         templates=[{"name": "Cloze", "qfmt": "{{cloze:Text}}", "afmt": "{{cloze:Text}}<br>{{Back Extra}}"}],
     )
