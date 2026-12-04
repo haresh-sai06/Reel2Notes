@@ -290,9 +290,22 @@ def create_app(cfg: AppConfig) -> FastAPI:
     # ---------------- run ----------------
     @app.post("/run")
     def run(background: BackgroundTasks) -> dict[str, Any]:
-        """Start a full batch in a background worker. Not re-entrant."""
+        """Start a full batch in a background worker (or launch AWS GPU spot if configured)."""
+        spot_bucket = os.environ.get("REEL2NOTES_SPOT_BUCKET", "").strip()
+        if spot_bucket:
+            background.add_task(_launch_spot_worker, cfg, spot_bucket)
+            return {"status": "spot_launching", "stage": "all", "bucket": spot_bucket}
         background.add_task(_run_batch, cfg)
         return {"status": "started", "stage": "all"}
+
+    @app.post("/sync-pull")
+    def sync_pull() -> dict[str, Any]:
+        """Pull finished DB, vault, and concepts from S3 onto this serving node."""
+        spot_bucket = os.environ.get("REEL2NOTES_SPOT_BUCKET", "").strip()
+        if not spot_bucket:
+            return {"status": "skipped", "reason": "REEL2NOTES_SPOT_BUCKET not set"}
+        count = _s3_sync_pull(cfg, spot_bucket)
+        return {"status": "ok", "downloaded_files": count}
 
     # ---------------- UI ----------------
     web_dir = _WEB_DIR
@@ -311,6 +324,10 @@ def create_app(cfg: AppConfig) -> FastAPI:
 
 def _run_batch(cfg: AppConfig) -> None:
     """Background worker: ingest + run all stages, one at a time. No model swapping."""
+    spot_bucket = os.environ.get("REEL2NOTES_SPOT_BUCKET", "").strip()
+    if spot_bucket:
+        _launch_spot_worker(cfg, spot_bucket)
+        return
     from reel2notes.stages.worker import GpuLock, gpu_lock_path
 
     if not _RUN_LOCK.acquire(blocking=False):
@@ -330,6 +347,110 @@ def _run_batch(cfg: AppConfig) -> None:
         free_gpu_memory(None)
         gpu_lock.release()
         _RUN_LOCK.release()
+
+
+def _s3_sync_push(cfg: AppConfig, bucket: str) -> None:
+    import boto3
+
+    s3 = boto3.client("s3", region_name=os.environ.get("AWS_REGION", "ap-south-2"))
+    data_root = cfg.paths.database.parent
+    for sub in (cfg.paths.inbox, cfg.paths.vault, cfg.resolve.concepts_dir):
+        if not sub.exists():
+            continue
+        for p in sub.rglob("*"):
+            if p.is_file():
+                rel = p.relative_to(data_root).as_posix()
+                s3.upload_file(str(p), bucket, f"data/{rel}")
+    if cfg.paths.database.exists():
+        s3.upload_file(str(cfg.paths.database), bucket, f"data/{cfg.paths.database.name}")
+
+
+def _s3_sync_pull(cfg: AppConfig, bucket: str) -> int:
+    import boto3
+
+    s3 = boto3.client("s3", region_name=os.environ.get("AWS_REGION", "ap-south-2"))
+    data_root = cfg.paths.database.parent
+    paginator = s3.get_paginator("list_objects_v2")
+    downloaded = 0
+    for page in paginator.paginate(Bucket=bucket, Prefix="data/"):
+        for obj in page.get("Contents", []):
+            key = obj["Key"]
+            rel = key[len("data/"):]
+            if not rel or rel.startswith("cache/") or rel.startswith("inbox/"):
+                continue
+            dest = data_root / rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            s3.download_file(bucket, key, str(dest))
+            downloaded += 1
+    return downloaded
+
+
+def _launch_spot_worker(cfg: AppConfig, bucket: str) -> str | None:
+    import base64
+    import boto3
+
+    region = os.environ.get("AWS_REGION", "ap-south-2")
+    ec2 = boto3.client("ec2", region_name=region)
+    existing = ec2.describe_instances(
+        Filters=[
+            {"Name": "tag:Name", "Values": ["reel2notes-gpu-spot"]},
+            {"Name": "instance-state-name", "Values": ["pending", "running"]},
+        ]
+    )
+    for res in existing.get("Reservations", []):
+        for inst in res.get("Instances", []):
+            return inst["InstanceId"]
+
+    _s3_sync_push(cfg, bucket)
+
+    ami_id = os.environ.get("REEL2NOTES_SPOT_AMI", "ami-01a56cc6b83333267")
+    instance_type = os.environ.get("REEL2NOTES_SPOT_INSTANCE_TYPE", "g6.xlarge")
+    sg_id = os.environ.get("REEL2NOTES_SPOT_SG", "sg-0304688ee7eac18e3")
+    key_name = os.environ.get("REEL2NOTES_SPOT_KEY", "reel2notes-key")
+    serve_url = os.environ.get("REEL2NOTES_SERVE_URL", "http://16.112.191.77")
+
+    user_data = f"""#!/bin/bash
+set -uxo pipefail
+trap 'aws s3 sync /opt/reel2notes/data s3://{bucket}/data || true; curl -sS -X POST {serve_url}/sync-pull || true; shutdown -h now' EXIT
+
+pip3 install -q awscli
+curl -fsSL https://ollama.com/install.sh | sh
+nohup ollama serve >/var/log/ollama.log 2>&1 &
+for i in $(seq 1 30); do curl -sf http://127.0.0.1:11434/api/tags && break; sleep 2; done
+
+ollama pull {cfg.ollama.understanding_model}
+ollama pull {cfg.ollama.writer_model}
+ollama pull {cfg.ollama.embedding_model}
+
+mkdir -p /opt/reel2notes/data
+cd /opt/reel2notes
+aws s3 cp s3://{bucket}/deploy/reel2notes-deploy.tar.gz /tmp/reel2notes-deploy.tar.gz
+tar -xzf /tmp/reel2notes-deploy.tar.gz -C /opt/reel2notes
+aws s3 sync s3://{bucket}/data /opt/reel2notes/data
+
+docker build -f Dockerfile.worker -t reel2notes-worker:aws .
+docker run --rm --gpus all --network host \\
+  -e REEL2NOTES_OLLAMA_BASE_URL=http://127.0.0.1:11434 \\
+  -v /opt/reel2notes/data:/data \\
+  -v /opt/reel2notes/config.yaml:/app/config.yaml:ro \\
+  reel2notes-worker:aws \\
+  python -m reel2notes --config /app/config.yaml worker --once
+"""
+    resp = ec2.run_instances(
+        ImageId=ami_id,
+        InstanceType=instance_type,
+        MinCount=1,
+        MaxCount=1,
+        KeyName=key_name,
+        SecurityGroupIds=[sg_id],
+        IamInstanceProfile={"Name": "reel2notes-ec2-role"},
+        InstanceMarketOptions={"MarketType": "spot"},
+        InstanceInitiatedShutdownBehavior="terminate",
+        BlockDeviceMappings=[{"DeviceName": "/dev/sda1", "Ebs": {"VolumeSize": 60, "VolumeType": "gp3"}}],
+        TagSpecifications=[{"ResourceType": "instance", "Tags": [{"Key": "Name", "Value": "reel2notes-gpu-spot"}]}],
+        UserData=base64.b64encode(user_data.encode("utf-8")).decode("ascii"),
+    )
+    return resp["Instances"][0]["InstanceId"]
 
 
 class _NullLogger:
