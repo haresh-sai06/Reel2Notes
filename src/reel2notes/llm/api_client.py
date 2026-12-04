@@ -112,7 +112,9 @@ class ApiChatClient:
 
     def embed(self, model: str, text: str, **_kw: Any) -> list[float]:
         """Generate an embedding vector via OpenAI-compatible /embeddings endpoint."""
-        payload = {"model": model, "input": text}
+        payload: dict[str, Any] = {"model": model, "input": text}
+        if "gemini-embedding" in model:
+            payload["dimensions"] = 768
         headers = {"Content-Type": "application/json"}
         if self._api_key:
             headers["Authorization"] = f"Bearer {self._api_key}"
