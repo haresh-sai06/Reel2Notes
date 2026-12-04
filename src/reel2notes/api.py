@@ -31,6 +31,7 @@ from reel2notes.db import (
     video_exists,
     add_video,
 )
+from reel2notes.llm import effective_embedding_model, make_llm_client
 from reel2notes.llm.ollama_client import OllamaClient
 from reel2notes.models.job import Stage
 from reel2notes.stages.common import free_gpu_memory
@@ -269,14 +270,19 @@ def create_app(cfg: AppConfig) -> FastAPI:
         if not q.strip():
             raise HTTPException(status_code=400, detail="empty query")
         ocfg = cfg.ollama
-        client = OllamaClient(base_url=ocfg.base_url, timeout_seconds=ocfg.request_timeout_seconds)
+        client = (
+            make_llm_client(cfg)
+            if cfg.llm.backend == "api"
+            else OllamaClient(base_url=ocfg.base_url, timeout_seconds=ocfg.request_timeout_seconds)
+        )
+        emb_model = effective_embedding_model(cfg)
         index = FlatNumpyIndex(cfg.resolve.concepts_dir)
         try:
-            vector = client.embed(ocfg.embedding_model, q, keep_alive=ocfg.keep_alive)
+            vector = client.embed(emb_model, q, keep_alive=ocfg.keep_alive)
         except Exception as exc:  # noqa: BLE001
             raise HTTPException(status_code=503, detail=f"embedding model unavailable: {exc}") from exc
         finally:
-            client.unload(ocfg.embedding_model, keep_alive=ocfg.unload_keep_alive)
+            client.unload(emb_model, keep_alive=ocfg.unload_keep_alive)
             free_gpu_memory(None)
         matches = index.search(vector, k=k, threshold=cfg.resolve.cosine_threshold)
         return {
@@ -403,6 +409,60 @@ def _launch_spot_worker(cfg: AppConfig, bucket: str) -> str | None:
 
     _s3_sync_push(cfg, bucket)
 
+    if cfg.llm.backend == "api":
+        ami_id = os.environ.get("REEL2NOTES_SPOT_AMI", "ami-07cc37815948f1508")
+        instance_type = os.environ.get("REEL2NOTES_SPOT_INSTANCE_TYPE", "m7i-flex.large")
+        sg_id = os.environ.get("REEL2NOTES_SPOT_SG", "sg-0304688ee7eac18e3")
+        key_name = os.environ.get("REEL2NOTES_SPOT_KEY", "reel2notes-key")
+        serve_url = os.environ.get("REEL2NOTES_SERVE_URL", "http://YOUR_API_HOST")
+        api_key = os.environ.get(cfg.llm.api_key_env, "")
+
+        user_data = f"""#!/bin/bash
+set -uxo pipefail
+trap 'aws s3 sync /opt/reel2notes/data s3://{bucket}/data || true; curl -sS -X POST {serve_url}/sync-pull || true; shutdown -h now' EXIT
+
+apt-get update -y
+apt-get install -y python3.11 python3.11-venv python3-pip ffmpeg git
+snap install aws-cli --classic
+
+mkdir -p /opt/reel2notes/data
+cd /opt/reel2notes
+aws s3 cp s3://{bucket}/deploy/reel2notes-deploy.tar.gz /tmp/reel2notes-deploy.tar.gz
+tar -xzf /tmp/reel2notes-deploy.tar.gz -C /opt/reel2notes
+aws s3 sync s3://{bucket}/data /opt/reel2notes/data
+
+python3 -m pip install --break-system-packages -q -e . rapidocr_onnxruntime genanki boto3
+export REEL2NOTES_LLM_BACKEND=api
+export REEL2NOTES_LLM_API_MODEL={cfg.llm.api_model}
+export REEL2NOTES_LLM_API_EMBEDDING_MODEL={cfg.llm.api_embedding_model}
+export REEL2NOTES_LLM_API_BASE_URL={cfg.llm.api_base_url}
+export REEL2NOTES_WHISPER_DEVICE=cpu
+export REEL2NOTES_WHISPER_COMPUTE_TYPE=int8
+export REEL2NOTES_OCR_ENGINE=rapidocr
+export {cfg.llm.api_key_env}={api_key}
+export REEL2NOTES_PATHS_INBOX=/opt/reel2notes/data/inbox
+export REEL2NOTES_PATHS_CACHE=/opt/reel2notes/data/cache
+export REEL2NOTES_PATHS_VAULT=/opt/reel2notes/data/vault
+export REEL2NOTES_PATHS_DATABASE=/opt/reel2notes/data/reel2notes.db
+export REEL2NOTES_RESOLVE_CONCEPTS_DIR=/opt/reel2notes/data/concepts
+
+python3 -m reel2notes --config /opt/reel2notes/config.yaml worker --once
+"""
+        resp = ec2.run_instances(
+            ImageId=ami_id,
+            InstanceType=instance_type,
+            MinCount=1,
+            MaxCount=1,
+            KeyName=key_name,
+            SecurityGroupIds=[sg_id],
+            IamInstanceProfile={"Name": "reel2notes-ec2-role"},
+            InstanceInitiatedShutdownBehavior="terminate",
+            BlockDeviceMappings=[{"DeviceName": "/dev/sda1", "Ebs": {"VolumeSize": 30, "VolumeType": "gp3"}}],
+            TagSpecifications=[{"ResourceType": "instance", "Tags": [{"Key": "Name", "Value": "reel2notes-gpu-spot"}]}],
+            UserData=base64.b64encode(user_data.encode("utf-8")).decode("ascii"),
+        )
+        return resp["Instances"][0]["InstanceId"]
+
     ami_id = os.environ.get("REEL2NOTES_SPOT_AMI", "ami-01a56cc6b83333267")
     instance_type = os.environ.get("REEL2NOTES_SPOT_INSTANCE_TYPE", "g6.xlarge")
     sg_id = os.environ.get("REEL2NOTES_SPOT_SG", "sg-0304688ee7eac18e3")
@@ -446,7 +506,7 @@ docker run --rm --gpus all --network host \\
         IamInstanceProfile={"Name": "reel2notes-ec2-role"},
         InstanceMarketOptions={"MarketType": "spot"},
         InstanceInitiatedShutdownBehavior="terminate",
-        BlockDeviceMappings=[{"DeviceName": "/dev/sda1", "Ebs": {"VolumeSize": 60, "VolumeType": "gp3"}}],
+        BlockDeviceMappings=[{"DeviceName": "/dev/sda1", "Ebs": {"VolumeSize": 80, "VolumeType": "gp3"}}],
         TagSpecifications=[{"ResourceType": "instance", "Tags": [{"Key": "Name", "Value": "reel2notes-gpu-spot"}]}],
         UserData=base64.b64encode(user_data.encode("utf-8")).decode("ascii"),
     )

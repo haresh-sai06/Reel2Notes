@@ -13,6 +13,7 @@ from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
 from reel2notes.config import AppConfig
 from reel2notes.db import mark_failed, mark_running, mark_succeeded, select_runnable
+from reel2notes.llm import make_llm_client
 from reel2notes.llm.api_client import ApiChatClient
 from reel2notes.llm.ollama_client import OllamaClient
 from reel2notes.models.artifacts import OcrDocument
@@ -249,7 +250,11 @@ def run_write_stage(
         intermediates: dict[str, IntermediateNote] = {}
         deeps: dict[str, DeepNote] = {}
 
-        client = OllamaClient(base_url=cfg.ollama.base_url, timeout_seconds=cfg.ollama.request_timeout_seconds)
+        client = (
+            make_llm_client(cfg)
+            if cfg.llm.backend == "api"
+            else OllamaClient(base_url=cfg.ollama.base_url, timeout_seconds=cfg.ollama.request_timeout_seconds)
+        )
 
         def _fail(video: Video, exc: Exception) -> None:
             reason = f"{type(exc).__name__}: {exc}"

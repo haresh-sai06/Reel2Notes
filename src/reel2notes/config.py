@@ -38,6 +38,11 @@ class OllamaConfig(BaseModel):
 class LLMConfig(BaseModel):
     max_retries: int = Field(default=2, ge=0)
     temperature: float = Field(default=0.1, ge=0.0)
+    backend: Literal["local", "api"] = "local"
+    api_model: str = Field(default="gemini-2.5-flash")
+    api_embedding_model: str = Field(default="text-embedding-004")
+    api_base_url: str = Field(default="https://generativelanguage.googleapis.com/v1beta/openai")
+    api_key_env: str = Field(default="REEL2NOTES_API_KEY")
 
 
 class FFmpegConfig(BaseModel):
