@@ -1,0 +1,16 @@
+{
+  "rewrites": [
+    { "source": "/static/(.*)", "destination": "/$1" },
+    { "source": "/health", "destination": "http://16.112.191.77/health" },
+    { "source": "/jobs", "destination": "http://16.112.191.77/jobs" },
+    { "source": "/jobs/(.*)", "destination": "http://16.112.191.77/jobs/$1" },
+    { "source": "/notes", "destination": "http://16.112.191.77/notes" },
+    { "source": "/notes/(.*)", "destination": "http://16.112.191.77/notes/$1" },
+    { "source": "/upload", "destination": "http://16.112.191.77/upload" },
+    { "source": "/upload-url", "destination": "http://16.112.191.77/upload-url" },
+    { "source": "/search", "destination": "http://16.112.191.77/search" },
+    { "source": "/run", "destination": "http://16.112.191.77/run" },
+    { "source": "/export-anki", "destination": "http://16.112.191.77/export-anki" },
+    { "source": "/api/(.*)", "destination": "http://16.112.191.77/api/$1" }
+  ]
+}
