@@ -507,7 +507,7 @@ input:focus, select:focus, textarea:focus {
 
 /* ---- Document viewer ----------------------------------------------------- */
 .doc-viewer {
-  max-width: 720px;
+  max-width: 920px;
   margin: 0 auto;
   background: var(--surface);
   border: 1px solid var(--border);
@@ -577,6 +577,23 @@ input:focus, select:focus, textarea:focus {
 }
 .doc-body code { background: #f3f4f6; padding: 0.125rem 0.25rem; border-radius: var(--radius-sm); font-size: 0.8125rem; }
 .doc-body pre code { background: transparent; padding: 0; font-size: inherit; }
+.doc-details {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: var(--space-3) var(--space-4);
+  margin: var(--space-3) 0;
+  background: var(--surface-hover);
+}
+.doc-details summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--text);
+}
+.doc-details-body {
+  margin-top: var(--space-2);
+  color: var(--text-muted);
+  font-size: 0.875rem;
+}
 
 .doc-conflict {
   background: var(--warning-light);
