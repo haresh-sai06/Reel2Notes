@@ -31,13 +31,15 @@ class ApiChatClient:
 
     def chat(
         self,
-        messages: list[dict[str, Any]],
+        model_or_messages: Any,
+        messages_or_none: Any = None,
         *,
         images: list[Path] | None = None,
         temperature: float = 0.1,
         json_mode: bool = False,
         **_kw: Any,
     ) -> str:
+        messages = messages_or_none if messages_or_none is not None else model_or_messages
         prepared = list(messages)
         if images:
             content_parts: list[dict[str, Any]] = []
