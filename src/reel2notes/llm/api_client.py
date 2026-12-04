@@ -29,8 +29,27 @@ class ApiChatClient:
         self._api_key = os.environ.get(api_key_env, "") if api_key_env else ""
         self._timeout = timeout_seconds
 
-    def chat(self, messages: list[dict[str, Any]], *, temperature: float = 0.1, json_mode: bool = False) -> str:
-        payload: dict[str, Any] = {"model": self._model, "messages": messages, "temperature": temperature, "stream": False}
+    def chat(
+        self,
+        messages: list[dict[str, Any]],
+        *,
+        images: list[Path] | None = None,
+        temperature: float = 0.1,
+        json_mode: bool = False,
+        **_kw: Any,
+    ) -> str:
+        prepared = list(messages)
+        if images:
+            content_parts: list[dict[str, Any]] = []
+            for img in images:
+                b64 = base64.b64encode(Path(img).read_bytes()).decode("ascii")
+                content_parts.append({"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}})
+            if prepared and isinstance(prepared[-1].get("content"), str):
+                content_parts.insert(0, {"type": "text", "text": prepared[-1]["content"]})
+                prepared[-1] = {**prepared[-1], "content": content_parts}
+            else:
+                prepared.append({"role": "user", "content": content_parts})
+        payload: dict[str, Any] = {"model": self._model, "messages": prepared, "temperature": temperature, "stream": False}
         if json_mode:
             payload["response_format"] = {"type": "json_object"}
         headers = {"Content-Type": "application/json"}
