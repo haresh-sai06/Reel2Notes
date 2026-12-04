@@ -434,7 +434,7 @@ aws s3 sync s3://{bucket}/data /opt/reel2notes/data
 
 python3 -m venv /opt/venv
 /opt/venv/bin/pip install -q --upgrade pip
-/opt/venv/bin/pip install -q -e . rapidocr_onnxruntime genanki boto3
+/opt/venv/bin/pip install -q -e . faster-whisper==1.2.1 av==18.1.1 rapidocr_onnxruntime genanki boto3
 export REEL2NOTES_LLM_BACKEND=api
 export REEL2NOTES_LLM_API_MODEL={cfg.llm.api_model}
 export REEL2NOTES_LLM_API_EMBEDDING_MODEL={cfg.llm.api_embedding_model}
