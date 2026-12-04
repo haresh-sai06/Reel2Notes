@@ -234,35 +234,39 @@
     const fill = status === "running" ? Math.min(pct, 95) : status === "succeeded" ? 100 : 0;
     const color = state.stageColor[stageKey] || "#6b7280";
     return `
-      <div class="pipeline-cell ${status === "pending" ? "empty" : ""}" title="${stageKey}">
-        <div class="cell-dot ${cls}" style="background:${color}"></div>
-        <div class="cell-label">${stageKey.slice(0, 3).toUpperCase()}</div>
-        <div class="progress-mini"><div class="fill" style="width:${fill}%;background:${color}"></div></div>
-        <span class="text-sm" style="color:${cls === "fail" ? "var(--danger)" : cls === "run" ? "var(--primary)" : "var(--text-muted)"}">${sym}</span>
-      </div>
+      <td class="pipeline-stage-td">
+        <div class="pipeline-cell ${status === "pending" ? "empty" : ""}" title="${stageKey}: ${status}">
+          <div class="cell-dot ${cls}" style="background:${status === "succeeded" ? "var(--success)" : status === "failed" ? "var(--danger)" : status === "running" ? color : "#d1d5db"}"></div>
+          <div class="progress-mini"><div class="fill" style="width:${fill}%;background:${color}"></div></div>
+          <span class="text-sm" style="font-size:0.6875rem;color:${cls === "fail" ? "var(--danger)" : cls === "run" ? "var(--primary)" : "var(--text-muted)"}">${sym}</span>
+        </div>
+      </td>
     `;
   }
 
   function renderDashboard() {
     const jobs = state.jobs;
     const total = jobs.length;
-    const completed = jobs.filter((j) => j.status === "succeeded").length;
-    const failed = jobs.filter((j) => j.status === "failed").length;
-    const running = jobs.filter((j) => j.status === "running").length;
-    const pending = jobs.filter((j) => j.status === "pending").length;
+    const completed = jobs.filter((j) => (j.stages || []).length > 0 && j.stages.every((s) => s.status === "succeeded")).length;
+    const failed = jobs.filter((j) => (j.stages || []).some((s) => s.status === "failed")).length;
+    const running = jobs.filter((j) => (j.stages || []).some((s) => s.status === "running")).length;
+    const pending = Math.max(0, total - completed - failed - running);
 
     const rows = jobs
       .map((j) => {
+        const name = (j.path || shortSha(j.sha256)).split(/[\\/]/).pop();
         const cells = state.stages
           .map((s) => {
             const st = j.stages.find((x) => x.stage === s) || { status: "pending", attempts: 0 };
-            const [sym] = statusSym(st.status);
             return progressHtml(s, st.status, 0);
           })
           .join("");
         return `
           <tr>
-            <td class="pipeline-reel" onclick="app.openNote('${esc(j.sha256)}')">${esc(j.path || shortSha(j.sha256))}</td>
+            <td class="pipeline-reel" title="${esc(j.path || j.sha256)}" onclick="app.openNote('${esc(j.sha256)}')">
+              <div class="truncate">${esc(name)}</div>
+              <div class="text-sm text-muted font-mono" style="font-weight:400">${esc(shortSha(j.sha256))}</div>
+            </td>
             ${cells}
           </tr>
         `;
