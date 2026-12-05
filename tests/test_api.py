@@ -378,6 +378,24 @@ def test_select_runnable_can_scope_to_one_video(tmp_path: Path) -> None:
     assert len(select_runnable(conn, Stage.TRANSCRIBE, (), 3)) == 2
 
 
+def test_select_runnable_scope_respects_prerequisites(tmp_path: Path) -> None:
+    from reel2notes.db import add_video, connect, mark_running, mark_succeeded, select_runnable
+    from reel2notes.models.job import Stage
+
+    conn = connect(tmp_path / "scope-prereq.db")
+    a, b = "a" * 64, "b" * 64
+    add_video(conn, a, "/inbox/a.mp4")
+    add_video(conn, b, "/inbox/b.mp4")
+    for sha in (a, b):
+        mark_running(conn, sha, Stage.TRANSCRIBE)
+        mark_succeeded(conn, sha, Stage.TRANSCRIBE)
+
+    # scoping a stage that has prerequisites must still match the reel
+    scoped = select_runnable(conn, Stage.WRITE, (Stage.TRANSCRIBE,), 3, only_sha256=b)
+    assert [v.sha256 for v in scoped] == [b]
+    assert [v.sha256 for v in select_runnable(conn, Stage.WRITE, (Stage.TRANSCRIBE,), 3)] == [a, b]
+
+
 def test_settings_get(client: TestClient) -> None:
     r = client.get("/api/settings")
     assert r.status_code == 200
