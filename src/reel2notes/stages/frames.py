@@ -219,7 +219,9 @@ class FramesProcessor:
 
         fcfg = cfg.frames
         ffmpeg = cfg.ffmpeg.binary
-        ffprobe = "ffprobe" if ffmpeg == "ffmpeg" else ffmpeg.replace("ffmpeg", "ffprobe")
+        from pathlib import Path
+        ffmpeg_path = Path(ffmpeg)
+        ffprobe = str(ffmpeg_path.parent / "ffprobe.exe")
         duration = probe_duration(ffprobe, video_path)
         scenes = scene_timestamps(ffmpeg, video_path, fcfg.scene_threshold)
         times = candidate_times(duration, scenes)
