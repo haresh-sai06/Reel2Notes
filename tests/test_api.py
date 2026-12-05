@@ -169,6 +169,10 @@ def test_admin_authentication_protects_api_and_serves_login(tmp_path: Path, monk
     assert script is not None
     assert "PRIVATE STUDY SPACE" in client.get(script.group(1)).text
     assert client.get("/api/auth/status").json() == {"enabled": True, "authenticated": False}
+    for page in ("/reels", "/reels/abc", "/processing", "/library", "/graph", "/add"):
+        response = client.get(page)
+        assert response.status_code == 200, page  # SPA shell renders its own sign-in screen
+        assert '<div id="root"></div>' in response.text
     for path in ("/jobs", "/notes", "/api/settings", "/api/progress/history"):
         response = client.get(path)
         assert response.status_code == 401

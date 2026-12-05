@@ -233,7 +233,10 @@ def create_app(cfg: AppConfig) -> FastAPI:
             "/api/auth/logout",
         }
         public_static = path.startswith(("/static/", "/assets/"))
-        if auth_enabled and not public_path and not public_static:
+        # App shell routes: the SPA renders its own sign-in screen, and every
+        # data endpoint behind it still requires a session.
+        public_page = path.startswith(("/reels", "/processing", "/library", "/graph", "/add"))
+        if auth_enabled and not public_path and not public_static and not public_page:
             if request.session.get("username") != auth_username:
                 return JSONResponse(
                     status_code=401,
