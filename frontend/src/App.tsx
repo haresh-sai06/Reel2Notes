@@ -240,6 +240,28 @@ export default function App() {
     }
   }
 
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const reelParam = params.get("reel");
+    if (!reelParam) return;
+    window.history.replaceState({}, "", window.location.pathname);
+    setReelUrl(reelParam);
+    setStatusMsg("Downloading reel from bookmarklet…");
+    fetch("/upload-url", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url: reelParam, caption: "", cookies_from_browser: "", auto_run: true }),
+    })
+      .then(async (res) => {
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+        setReelUrl("");
+        setStatusMsg(`Added ${data.added?.length ?? 0}, duplicates ${data.duplicates?.length ?? 0} · pipeline started`);
+        refreshJobs();
+      })
+      .catch((err) => setStatusMsg(`Error: ${err.message}`));
+  }, []);
+
   async function refreshJobs() {
     try {
       const res = await fetch("/jobs");
@@ -360,8 +382,7 @@ export default function App() {
 
   const bookmarkletHref = useMemo(() => {
     const origin = typeof window !== "undefined" ? window.location.origin : "http://127.0.0.1:8000";
-    const code = `(async()=>{const api=${JSON.stringify(origin)};const v=document.querySelector('video');if(v&&v.src&&v.src.startsWith('http')){try{const r=await fetch(v.src);const b=await r.blob();const fd=new FormData();fd.append('files',b,'reel.mp4');fd.append('auto_run','true');const res=await fetch(api+'/upload',{method:'POST',body:fd});const j=await res.json();alert('reel2notes: added '+j.added.length+', duplicates '+j.duplicates.length);return;}catch(e){}}const res=await fetch(api+'/upload-url',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:location.href,auto_run:true})});const j=await res.json();alert(res.ok?'reel2notes: added '+j.added.length:'reel2notes error: '+(j.detail||res.status));})();`;
-    return "javascript:" + encodeURIComponent(code);
+    return `javascript:void(window.open(${JSON.stringify(origin + "/?reel=")}+encodeURIComponent(location.href),'_blank'))`;
   }, []);
 
   const reviewQueue = useMemo(
