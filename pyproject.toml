@@ -27,7 +27,14 @@ ocr = [
 # Anki export (optional; lazily imported)
 anki = ["genanki>=0.13"]
 # Local FastAPI service + web UI (optional; CLI unaffected)
-api = ["fastapi>=0.115", "uvicorn>=0.30", "python-multipart>=0.0.9", "starlette<0.42", "itsdangerous>=2.2"]
+api = [
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
+    "python-multipart>=0.0.9",
+    "starlette<0.42",
+    "itsdangerous>=2.2",
+    "yt-dlp>=2025.1",   # URL ingest fallback when cobalt is unavailable
+]
 
 [tool.setuptools]
 package-dir = {"" = "src"}

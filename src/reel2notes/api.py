@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Any
@@ -60,20 +61,63 @@ class LoginRequest(BaseModel):
     password: str = Field(max_length=256)
 
 
-def _download_with_cobalt(url: str, dest_dir: Path, cobalt_url: str) -> Path:
-    """Resolve and download media URL via a self-hosted Cobalt instance."""
-    endpoint = cobalt_url.rstrip("/") + "/"
+_COBALT_HINTS = {
+    "error.api.rate_exceeded": "cobalt rate limit reached; wait and retry",
+    "error.api.link.invalid": "cobalt could not parse this link; check the URL is public",
+    "error.api.link.unsupported": "cobalt does not support this link",
+}
+
+
+def _cobalt_error(payload: dict[str, Any]) -> str:
+    """Human-readable message from cobalt's `{status: error, error: {code, context}}` body."""
+    error = payload.get("error")
+    code = error.get("code") if isinstance(error, dict) else None
+    context = error.get("context") if isinstance(error, dict) else None
+    if not code:
+        return f"cobalt error: {json.dumps(payload)[:300]}"
+    hint = _COBALT_HINTS.get(code)
+    if hint is None and code.startswith("error.api.auth."):
+        hint = "this cobalt instance uses Api-Key auth; set or replace REEL2NOTES_COBALT_API_KEY"
+    message = f"cobalt {code}" + (f" ({json.dumps(context)[:200]})" if context else "")
+    return f"{message}: {hint}" if hint else message
+
+
+def _cobalt_request(endpoint: str, url: str) -> dict[str, Any]:
+    """POST to cobalt v10; raise with cobalt's own error code instead of a bare HTTP error."""
+    headers = {"Accept": "application/json", "Content-Type": "application/json"}
+    api_key = os.environ.get("REEL2NOTES_COBALT_API_KEY", "").strip()
+    if api_key:
+        headers["Authorization"] = f"Api-Key {api_key}"
     req = urllib.request.Request(
         endpoint,
         data=json.dumps({"url": url}).encode("utf-8"),
-        headers={"Accept": "application/json", "Content-Type": "application/json"},
+        headers=headers,
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=45) as resp:
-        payload = json.loads(resp.read().decode("utf-8"))
+    try:
+        with urllib.request.urlopen(req, timeout=45) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        body = exc.read().decode("utf-8", "replace")
+        try:
+            payload = json.loads(body)
+        except ValueError as parse_exc:
+            raise RuntimeError(f"cobalt HTTP {exc.code}: {body.strip()[:300] or exc.reason}") from parse_exc
+        if isinstance(payload, dict):
+            raise RuntimeError(_cobalt_error(payload)) from exc
+        raise RuntimeError(f"cobalt HTTP {exc.code}: {body.strip()[:300]}") from exc
+    return payload
+
+
+def _download_with_cobalt(url: str, dest_dir: Path, cobalt_url: str) -> Path:
+    """Resolve and download media URL via a self-hosted Cobalt instance."""
+    endpoint = cobalt_url.rstrip("/") + "/"
+    payload = _cobalt_request(endpoint, url)
+    if payload.get("status") == "error":
+        raise RuntimeError(_cobalt_error(payload))
     stream_url = payload.get("url")
     if not stream_url:
-        raise RuntimeError(f"cobalt returned {payload.get('status')}: {payload.get('error', payload)}")
+        raise RuntimeError(f"cobalt returned status {payload.get('status')!r} without a download url")
     filename = _safe_name(payload.get("filename") or f"reel_{hashlib.sha256(url.encode()).hexdigest()[:12]}.mp4")
     if not Path(filename).suffix:
         filename = f"{filename}.mp4"
@@ -84,6 +128,26 @@ def _download_with_cobalt(url: str, dest_dir: Path, cobalt_url: str) -> Path:
     if not dest.exists() or dest.stat().st_size == 0:
         raise RuntimeError("cobalt stream returned empty file")
     return dest
+
+
+def _ytdlp_failure(stderr: str, stdout: str, cookies_file: Path) -> str:
+    """Keep yt-dlp's full ERROR line and add a hint when the post needs a login session."""
+    text = f"{stderr or ''}\n{stdout or ''}"
+    errors = [line.strip() for line in text.splitlines() if line.strip().startswith("ERROR:")]
+    message = errors[-1] if errors else (text.strip()[-400:] or "yt-dlp failed")
+    lowered = message.lower()
+    if "no module named" in lowered and "yt_dlp" in lowered:
+        return "yt-dlp is not installed for this Python: pip install yt-dlp"
+    if any(
+        marker in lowered
+        for marker in ("sign in", "login", "log in", "cookies", "authentication", "private")
+    ):
+        message += (
+            " - the post needs a logged-in session: pick a browser in the cookies dropdown "
+            "(only when the API runs on your machine), or save an exported cookies.txt to "
+            f"{cookies_file}"
+        )
+    return message
 
 
 def create_app(cfg: AppConfig) -> FastAPI:
@@ -246,6 +310,7 @@ def create_app(cfg: AppConfig) -> FastAPI:
                     cobalt_err = str(exc)
 
             if downloaded is None:
+                cookies_file = cfg.paths.inbox.parent / "cookies.txt"
                 cmd = [
                     sys.executable, "-m", "yt_dlp",
                     "--no-playlist",
@@ -255,14 +320,17 @@ def create_app(cfg: AppConfig) -> FastAPI:
                 ]
                 if req.cookies_from_browser.strip():
                     cmd += ["--cookies-from-browser", req.cookies_from_browser.strip()]
-                else:
-                    cookies_file = cfg.paths.inbox.parent / "cookies.txt"
-                    if cookies_file.exists():
-                        cmd += ["--cookies", str(cookies_file)]
+                elif cookies_file.exists():
+                    cmd += ["--cookies", str(cookies_file)]
                 cmd.append(url)
-                proc = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=180)
+                try:
+                    proc = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=180)
+                except subprocess.TimeoutExpired as exc:
+                    raise HTTPException(status_code=400, detail=f"download failed: yt-dlp timed out after {exc.timeout:g}s") from exc
+                except OSError as exc:
+                    raise HTTPException(status_code=400, detail=f"download failed: could not run yt-dlp ({exc})") from exc
                 if proc.returncode != 0:
-                    err = (proc.stderr or proc.stdout or "yt-dlp failed").strip()[-400:]
+                    err = _ytdlp_failure(proc.stderr or "", proc.stdout or "", cookies_file)
                     detail = f"download failed: {err}"
                     if cobalt_err:
                         detail = f"cobalt ({cobalt_err}) & yt-dlp ({err})"
