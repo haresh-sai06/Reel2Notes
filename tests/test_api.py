@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import json
+import os
 import re
+import time
 from pathlib import Path
 
 import pytest
@@ -171,6 +173,7 @@ def test_admin_authentication_protects_api_and_serves_login(tmp_path: Path, monk
         response = client.get(path)
         assert response.status_code == 401
         assert response.json() == {"detail": "authentication required"}
+        assert response.headers["cache-control"] == "no-store"  # early 401 is not cacheable
     assert client.post("/run").status_code == 401
     assert client.post("/api/settings", json={}).status_code == 401
 
@@ -310,16 +313,33 @@ def test_upload_url_keeps_full_ytdlp_login_error(client: TestClient, monkeypatch
 
 
 def test_cookies_upload_and_status(client: TestClient, tmp_path: Path) -> None:
-    assert client.get("/api/cookies").json() == {"configured": False, "bytes": 0}
+    initial = client.get("/api/cookies").json()
+    assert initial["configured"] is False and initial["age_days"] is None
+    assert initial["stale"] is False and initial["stale_after_days"] == 7
+
     content = "# Netscape HTTP Cookie File\n.instagram.com\tTRUE\t/\tTRUE\t0\tsessionid\tabc\n"
     r = client.post("/api/cookies", files={"file": ("cookies.txt", content.encode(), "text/plain")})
     assert r.status_code == 200, r.text
-    assert r.json()["status"] == "saved"
+    saved = r.json()
+    assert saved["status"] == "saved" and saved["configured"] is True
+    assert saved["age_days"] == 0 and saved["stale"] is False and saved["updated_at"]
     assert (tmp_path / "cookies.txt").read_text(encoding="utf-8") == content  # data/ on the server
     assert client.get("/api/cookies").json()["configured"] is True
 
     bad = client.post("/api/cookies", files={"file": ("cookies.txt", b"not a cookie export", "text/plain")})
     assert bad.status_code == 400
+
+
+def test_cookies_report_stale_after_a_week(client: TestClient, tmp_path: Path) -> None:
+    content = "# Netscape HTTP Cookie File\n.instagram.com\tTRUE\t/\tTRUE\t0\tsessionid\tabc\n"
+    client.post("/api/cookies", files={"file": ("cookies.txt", content.encode(), "text/plain")})
+    old = time.time() - 10 * 86400
+    os.utime(tmp_path / "cookies.txt", (old, old))
+
+    status = client.get("/api/cookies").json()
+    assert status["stale"] is True
+    assert 9.9 < status["age_days"] < 10.1
+    assert status["updated_at"] is not None
 
 
 def test_settings_get(client: TestClient) -> None:
