@@ -11,6 +11,7 @@
     { "source": "/upload-url", "destination": "http://16.112.191.77/upload-url" },
     { "source": "/search", "destination": "http://16.112.191.77/search" },
     { "source": "/run", "destination": "http://16.112.191.77/run" },
-    { "source": "/api/(.*)", "destination": "http://16.112.191.77/api/$1" }
+    { "source": "/api/(.*)", "destination": "http://16.112.191.77/api/$1" },
+    { "source": "/(.*)", "destination": "/index.html" }
   ]
 }

@@ -460,6 +460,19 @@ def create_app(cfg: AppConfig) -> FastAPI:
         finally:
             conn.close()
 
+    @app.post("/jobs/{sha}/run")
+    def run_one(sha: str, background: BackgroundTasks) -> dict[str, Any]:
+        """Run the pipeline for a single reel (per-reel Run button)."""
+        conn = _conn()
+        try:
+            if get_video(conn, sha) is None:
+                raise HTTPException(status_code=404, detail="unknown sha256")
+            reset_video(conn, sha)  # failed stages become pending so Run actually runs
+        finally:
+            conn.close()
+        background.add_task(_run_batch, cfg, sha)
+        return {"status": "started", "sha256": sha}
+
     @app.post("/jobs/{sha}/retry")
     def retry(sha: str) -> dict[str, Any]:
         conn = _conn()
@@ -622,13 +635,24 @@ def create_app(cfg: AppConfig) -> FastAPI:
         def index() -> HTMLResponse:
             return HTMLResponse((web_dir / "index.html").read_text(encoding="utf-8"))
 
+        @app.get("/{page:path}", response_class=HTMLResponse)
+        def spa_page(page: str) -> HTMLResponse:
+            """Client-side routes (/reels, /notes/<slug>, ...) fall back to the SPA."""
+            if page.startswith(("api/", "assets/", "static/")) or "." in Path(page).name:
+                raise HTTPException(status_code=404, detail="Not Found")
+            return HTMLResponse((web_dir / "index.html").read_text(encoding="utf-8"))
+
     return app
 
 
-def _run_batch(cfg: AppConfig) -> None:
-    """Background worker: ingest + run all stages, one at a time. No model swapping."""
+def _run_batch(cfg: AppConfig, only_sha256: str | None = None) -> None:
+    """Background worker: ingest + run all stages, one at a time. No model swapping.
+
+    `only_sha256` runs a single reel instead of the whole batch (spot launch is
+    batch-only, since the spot worker syncs and processes everything).
+    """
     spot_bucket = os.environ.get("REEL2NOTES_SPOT_BUCKET", "").strip()
-    if spot_bucket:
+    if spot_bucket and only_sha256 is None:
         _launch_spot_worker(cfg, spot_bucket)
         return
     from reel2notes.stages.worker import GpuLock, gpu_lock_path
@@ -642,8 +666,9 @@ def _run_batch(cfg: AppConfig) -> None:
         conn = connect(cfg.paths.database)
         try:
             reset_stale_running(conn)
-            ingest_inbox(cfg, conn)
-            run_all(cfg, conn, _NullLogger())
+            if only_sha256 is None:
+                ingest_inbox(cfg, conn)
+            run_all(cfg, conn, _NullLogger(), only_sha256=only_sha256)
         finally:
             conn.close()
     finally:

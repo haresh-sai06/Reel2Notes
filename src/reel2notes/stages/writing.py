@@ -215,7 +215,8 @@ def _generate_level_api(client: ApiChatClient, cfg: AppConfig, level: str, inp: 
 
 def run_write_stage(
     cfg: AppConfig, conn: sqlite3.Connection, logger: object,
-    *, max_attempts: int | None = None, sleep: Callable[[float], None] = time.sleep,  # noqa: ARG001
+    *, max_attempts: int | None = None, only_sha256: str | None = None,
+    sleep: Callable[[float], None] = time.sleep,  # noqa: ARG001
 ) -> StageResult:
     stage = Stage.WRITE
     result = StageResult(stage=str(stage))
@@ -231,7 +232,7 @@ def run_write_stage(
     requires = requires_of(stage, order)
 
     with stage_span(logger, stage):
-        runnable = select_runnable(conn, stage, requires, max_attempts)
+        runnable = select_runnable(conn, stage, requires, max_attempts, only_sha256)
         if not runnable:
             if callable(info):
                 info("nothing_to_do", stage=str(stage))
