@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -31,6 +32,8 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
         "REEL2NOTES_AUTH_PASSWORD",
         "REEL2NOTES_AUTH_SESSION_SECRET",
         "REEL2NOTES_AUTH_COOKIE_SECURE",
+        "REEL2NOTES_COBALT_URL",
+        "REEL2NOTES_COBALT_API_KEY",
     ):
         monkeypatch.delenv(key, raising=False)
     app = create_app(_cfg(tmp_path))
@@ -218,6 +221,92 @@ def test_upload_url_downloads_and_dedups(client: TestClient, monkeypatch: pytest
     assert r2.status_code == 200
     assert r2.json()["added"] == []
     assert len(r2.json()["duplicates"]) == 1
+
+
+def test_upload_url_surfaces_cobalt_error_code(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    import io
+    import subprocess
+    import urllib.error
+    from types import SimpleNamespace
+
+    import reel2notes.api as api
+
+    body = json.dumps({"status": "error", "error": {"code": "error.api.auth.key.missing"}}).encode()
+    monkeypatch.setenv("REEL2NOTES_COBALT_URL", "http://cobalt.local")
+
+    def fake_urlopen(req: object, **_kw: object) -> object:
+        raise urllib.error.HTTPError(getattr(req, "full_url", "http://cobalt.local/"), 400, "Bad Request", {}, io.BytesIO(body))
+
+    monkeypatch.setattr(api.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(
+        subprocess,
+        "run",
+        lambda *a, **k: SimpleNamespace(returncode=1, stdout="", stderr="ERROR: simulated yt-dlp failure"),
+    )
+    r = client.post("/upload-url", json={"url": "https://www.instagram.com/reel/abc/"})
+    assert r.status_code == 400
+    detail = r.json()["detail"]
+    assert "error.api.auth.key.missing" in detail  # cobalt's own code, not "HTTP Error 400"
+    assert "REEL2NOTES_COBALT_API_KEY" in detail
+
+
+def test_upload_url_sends_cobalt_api_key(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    import io
+
+    import reel2notes.api as api
+
+    class _Resp:
+        def __init__(self, payload: bytes) -> None:
+            self._buf = io.BytesIO(payload)
+
+        def read(self, size: int = -1) -> bytes:
+            return self._buf.read(size)
+
+        def __enter__(self) -> "_Resp":
+            return self
+
+        def __exit__(self, *exc: object) -> bool:
+            return False
+
+    seen: dict[str, str | None] = {}
+
+    def fake_urlopen(req: object, **_kw: object) -> _Resp:
+        full_url = getattr(req, "full_url", "")
+        headers = {k.lower(): v for k, v in getattr(req, "headers", {}).items()}
+        if full_url.startswith("http://cobalt.local"):
+            seen["auth"] = headers.get("authorization")
+            return _Resp(
+                json.dumps({"status": "tunnel", "url": "http://cdn.local/v.mp4", "filename": "clip.mp4"}).encode()
+            )
+        return _Resp(b"cobalt-video-bytes")
+
+    monkeypatch.setenv("REEL2NOTES_COBALT_URL", "http://cobalt.local")
+    monkeypatch.setenv("REEL2NOTES_COBALT_API_KEY", "test-key")
+    monkeypatch.setattr(api.urllib.request, "urlopen", fake_urlopen)
+    r = client.post("/upload-url", json={"url": "https://www.instagram.com/reel/abc/"})
+    assert r.status_code == 200, r.text
+    assert seen["auth"] == "Api-Key test-key"
+    assert r.json()["filename"] == "clip.mp4"
+
+
+def test_upload_url_keeps_full_ytdlp_login_error(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    import subprocess
+    from types import SimpleNamespace
+
+    monkeypatch.delenv("REEL2NOTES_COBALT_URL", raising=False)
+    stderr = (
+        "WARNING: [Instagram] falling back\n"
+        "ERROR: [Instagram] abc: Sign in to confirm you're not a bot. Use --cookies-from-browser "
+        "or --cookies for the authentication.\n"
+    )
+    monkeypatch.setattr(
+        subprocess, "run", lambda *a, **k: SimpleNamespace(returncode=1, stdout="", stderr=stderr)
+    )
+    r = client.post("/upload-url", json={"url": "https://www.instagram.com/reel/abc/"})
+    assert r.status_code == 400
+    detail = r.json()["detail"]
+    assert "Sign in to confirm" in detail  # full line, not the truncated tail
+    assert "cookies.txt" in detail
 
 
 def test_settings_get(client: TestClient) -> None:
