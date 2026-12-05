@@ -3,7 +3,6 @@
   "buildCommand": "",
   "outputDirectory": ".",
   "rewrites": [
-    { "source": "/static/(.*)", "destination": "/$1" },
     { "source": "/health", "destination": "http://YOUR_API_HOST/health" },
     { "source": "/jobs", "destination": "http://YOUR_API_HOST/jobs" },
     { "source": "/jobs/(.*)", "destination": "http://YOUR_API_HOST/jobs/$1" },

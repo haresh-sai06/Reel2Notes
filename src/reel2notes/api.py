@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import os
 import re
@@ -14,11 +15,12 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from starlette.middleware.sessions import SessionMiddleware
 
 from reel2notes.config import AppConfig, load_config
 from reel2notes.db import (
@@ -53,6 +55,11 @@ class UploadUrlRequest(BaseModel):
     auto_run: bool = False
 
 
+class LoginRequest(BaseModel):
+    username: str = Field(max_length=256)
+    password: str = Field(max_length=256)
+
+
 def _download_with_cobalt(url: str, dest_dir: Path, cobalt_url: str) -> Path:
     """Resolve and download media URL via a self-hosted Cobalt instance."""
     endpoint = cobalt_url.rstrip("/") + "/"
@@ -81,6 +88,27 @@ def _download_with_cobalt(url: str, dest_dir: Path, cobalt_url: str) -> Path:
 
 def create_app(cfg: AppConfig) -> FastAPI:
     app = FastAPI(title="reel2notes", description="Local-first saved-reel study notes")
+    auth_username = os.environ.get("REEL2NOTES_AUTH_USERNAME", "").strip()
+    auth_password = os.environ.get("REEL2NOTES_AUTH_PASSWORD", "")
+    session_secret = os.environ.get("REEL2NOTES_AUTH_SESSION_SECRET", "")
+    auth_configured = (bool(auth_username), bool(auth_password), bool(session_secret))
+    if any(auth_configured) and not all(auth_configured):
+        raise ValueError(
+            "Set REEL2NOTES_AUTH_USERNAME, REEL2NOTES_AUTH_PASSWORD, and "
+            "REEL2NOTES_AUTH_SESSION_SECRET together"
+        )
+    auth_enabled = all(auth_configured)
+    cookie_secure = True
+    if auth_enabled:
+        if len(auth_password) < 12:
+            raise ValueError("REEL2NOTES_AUTH_PASSWORD must be at least 12 characters")
+        if len(session_secret) < 32:
+            raise ValueError("REEL2NOTES_AUTH_SESSION_SECRET must be at least 32 characters")
+        secure_setting = os.environ.get("REEL2NOTES_AUTH_COOKIE_SECURE", "true").strip().lower()
+        if secure_setting not in {"true", "false"}:
+            raise ValueError("REEL2NOTES_AUTH_COOKIE_SECURE must be 'true' or 'false'")
+        cookie_secure = secure_setting == "true"
+
     app.add_middleware(
         CORSMiddleware,
         allow_origins=["*"],
@@ -92,6 +120,35 @@ def create_app(cfg: AppConfig) -> FastAPI:
     cfg.paths.cache.mkdir(parents=True, exist_ok=True)
     cfg.paths.vault.mkdir(parents=True, exist_ok=True)
     cfg.paths.database.parent.mkdir(parents=True, exist_ok=True)
+
+    @app.middleware("http")
+    async def require_authentication(request: Request, call_next: Any) -> Any:
+        path = request.url.path
+        public_path = path in {
+            "/",
+            "/health",
+            "/api/auth/status",
+            "/api/auth/login",
+            "/api/auth/logout",
+        }
+        public_static = path.startswith(("/static/", "/assets/"))
+        if auth_enabled and not public_path and not public_static:
+            if request.session.get("username") != auth_username:
+                return JSONResponse(status_code=401, content={"detail": "authentication required"})
+        response = await call_next(request)
+        if auth_enabled and not public_static:
+            response.headers["Cache-Control"] = "no-store"
+        return response
+
+    if auth_enabled:
+        app.add_middleware(
+            SessionMiddleware,
+            secret_key=session_secret,
+            session_cookie="reel2notes_session",
+            max_age=12 * 60 * 60,
+            same_site="lax",
+            https_only=cookie_secure,
+        )
 
     def _conn() -> sqlite3.Connection:
         return connect(cfg.paths.database)
@@ -108,6 +165,34 @@ def create_app(cfg: AppConfig) -> FastAPI:
     @app.get("/health")
     def health() -> dict[str, str]:
         return {"status": "ok"}
+
+    # ---------------- authentication ----------------
+    @app.get("/api/auth/status")
+    def auth_status(request: Request) -> dict[str, Any]:
+        authenticated = not auth_enabled or request.session.get("username") == auth_username
+        return {"enabled": auth_enabled, "authenticated": authenticated}
+
+    @app.post("/api/auth/login")
+    def login(payload: LoginRequest, request: Request) -> dict[str, bool]:
+        if not auth_enabled:
+            return {"authenticated": True}
+        username_matches = hmac.compare_digest(
+            payload.username.encode("utf-8"), auth_username.encode("utf-8")
+        )
+        password_matches = hmac.compare_digest(
+            payload.password.encode("utf-8"), auth_password.encode("utf-8")
+        )
+        if not (username_matches and password_matches):
+            raise HTTPException(status_code=401, detail="invalid username or password")
+        request.session.clear()
+        request.session["username"] = auth_username
+        return {"authenticated": True}
+
+    @app.post("/api/auth/logout")
+    def logout(request: Request) -> dict[str, bool]:
+        if auth_enabled:
+            request.session.clear()
+        return {"authenticated": not auth_enabled}
 
     # ---------------- upload ----------------
     @app.post("/upload")

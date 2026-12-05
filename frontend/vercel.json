@@ -10,6 +10,7 @@
     { "source": "/upload", "destination": "http://YOUR_API_HOST/upload" },
     { "source": "/upload-url", "destination": "http://YOUR_API_HOST/upload-url" },
     { "source": "/search", "destination": "http://YOUR_API_HOST/search" },
-    { "source": "/run", "destination": "http://YOUR_API_HOST/run" }
+    { "source": "/run", "destination": "http://YOUR_API_HOST/run" },
+    { "source": "/api/(.*)", "destination": "http://YOUR_API_HOST/api/$1" }
   ]
 }

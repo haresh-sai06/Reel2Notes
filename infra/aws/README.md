@@ -1,23 +1,26 @@
 # AWS Hybrid Deployment
 
-Always-on CPU serving node (`api` + `caddy` with HTTPS & basic auth) paired with an on-demand `g4dn.xlarge` spot worker synced via S3.
+Always-on CPU serving node (`api` + `caddy` with HTTPS and an application sign-in) paired with an on-demand `g4dn.xlarge` spot worker synced via S3.
 
 ## 1. Serving Node Setup
 
 1. Point your domain's DNS `A` record to your serving EC2 instance's public IP, and open ports `80` and `443` in its security group.
-2. Generate a Caddy password hash:
-   ```bash
-   docker run --rm caddy:2-alpine caddy hash-password --plaintext 'your-password'
-   ```
-3. Add the following to `.env` in the repo root:
+2. Copy `.env.example` to `.env`, then add these values to the file:
    ```env
    DOMAIN=notes.example.com
-   BASIC_AUTH_USER=admin
-   BASIC_AUTH_HASH=$2a$14$...
+   REEL2NOTES_AUTH_USERNAME=admin
+   REEL2NOTES_AUTH_PASSWORD=use-a-unique-password-at-least-12-characters
+   REEL2NOTES_AUTH_SESSION_SECRET=<output-of-python-secrets-token_urlsafe-32>
    ```
-4. Start the serving stack:
+   If your password contains `$`, wrap the value in single quotes in `.env` so Compose treats it literally.
+   Generate the session secret with:
    ```bash
-   docker compose -f infra/aws/docker-compose.serve.yml up -d --build
+   python -c "import secrets; print(secrets.token_urlsafe(32))"
+   ```
+   Keep `.env` private. The login is application-level; there is no public account registration. The app session expires after 12 hours and its cookie is restricted to HTTPS.
+3. Start the serving stack:
+   ```bash
+   docker compose --env-file .env -f infra/aws/docker-compose.serve.yml up -d --build
    ```
 
 ## 2. GPU Spot Worker

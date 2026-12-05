@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { marked } from "marked";
 import {
   AlertTriangle,
@@ -154,6 +154,12 @@ function basename(p: string): string {
 }
 
 export default function App() {
+  const [authState, setAuthState] = useState<"checking" | "signedOut" | "signedIn">("checking");
+  const [authEnabled, setAuthEnabled] = useState(false);
+  const [authError, setAuthError] = useState("");
+  const [authPending, setAuthPending] = useState(false);
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
   const [jobs, setJobs] = useState<Job[]>([]);
   const [notes, setNotes] = useState<NoteSummary[]>([]);
   const [selectedNote, setSelectedNote] = useState<NoteDetail | null>(null);
@@ -174,9 +180,73 @@ export default function App() {
   const [runningBatch, setRunningBatch] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  useEffect(() => {
+    let active = true;
+    fetch("/api/auth/status")
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`Authentication check failed (${res.status})`);
+        return res.json();
+      })
+      .then((status: { enabled: boolean; authenticated: boolean }) => {
+        if (active) {
+          setAuthEnabled(status.enabled);
+          setAuthState(!status.enabled || status.authenticated ? "signedIn" : "signedOut");
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setAuthError("We couldn't reach the sign-in service. Check your connection and try again.");
+          setAuthState("signedOut");
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  async function handleLogin(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setAuthError("");
+    setAuthPending(true);
+    try {
+      const res = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username, password }),
+      });
+      if (!res.ok) {
+        setAuthError(res.status === 401 ? "That username and password don't match." : "Sign-in failed. Please try again.");
+        return;
+      }
+      setPassword("");
+      setAuthEnabled(true);
+      setAuthState("signedIn");
+    } catch {
+      setAuthError("We couldn't reach the sign-in service. Check your connection and try again.");
+    } finally {
+      setAuthPending(false);
+    }
+  }
+
+  async function handleLogout() {
+    try {
+      const res = await fetch("/api/auth/logout", { method: "POST" });
+      if (!res.ok) throw new Error(`Sign-out failed (${res.status})`);
+      setPassword("");
+      setAuthState("signedOut");
+      setAuthError("");
+    } catch {
+      setAuthError("Sign out failed. Please check your connection and try again.");
+    }
+  }
+
   async function refreshJobs() {
     try {
       const res = await fetch("/jobs");
+      if (res.status === 401) {
+        setAuthState("signedOut");
+        return;
+      }
       if (res.ok) setJobs(await res.json());
     } catch {
       /* ignore transient poll errors */
@@ -186,6 +256,10 @@ export default function App() {
   async function refreshNotes() {
     try {
       const res = await fetch("/notes");
+      if (res.status === 401) {
+        setAuthState("signedOut");
+        return;
+      }
       if (res.ok) setNotes(await res.json());
     } catch {
       /* ignore */
@@ -200,6 +274,7 @@ export default function App() {
   }
 
   useEffect(() => {
+    if (authState !== "signedIn") return;
     refreshJobs();
     refreshNotes();
     const id = setInterval(() => {
@@ -207,7 +282,7 @@ export default function App() {
       refreshNotes();
     }, 4000);
     return () => clearInterval(id);
-  }, []);
+  }, [authState]);
 
   async function handleUploadFiles(files: FileList | null) {
     if (!files || files.length === 0) return;
@@ -342,15 +417,83 @@ export default function App() {
     return { nodes, edges, bySlug };
   }, [notes]);
 
+  if (authState !== "signedIn") {
+    return (
+      <main className="signin-screen">
+        <div className="signin-grain" aria-hidden="true" />
+        <section className="signin-card" aria-labelledby="signin-heading">
+          <a className="signin-wordmark" href="/" aria-label="reel2notes home">
+            reel<span>2</span>notes<span className="wordmark-period">.</span>
+          </a>
+          <div className="signin-visual" aria-hidden="true">
+            <div className="film-frame">
+              <span className="film-frame-index">FRAME 001 / 008</span>
+              <span className="film-frame-mark">R<span>2</span>N</span>
+              <span className="film-frame-caption">A library for what<br />caught your eye.</span>
+              <div className="film-orbit film-orbit-one" />
+              <div className="film-orbit film-orbit-two" />
+              <div className="film-spark" />
+            </div>
+            <div className="film-caption-row">
+              <span>CAPTURE</span><i /><span>UNDERSTAND</span><i /><span>REMEMBER</span>
+            </div>
+          </div>
+          <div className="signin-copy">
+            <p className="eyebrow"><span className="status-dot" /> PRIVATE STUDY SPACE</p>
+            <h1 id="signin-heading">
+              Keep the ideas<br />that <em>stay with you.</em>
+            </h1>
+            <p className="signin-intro">Sign in to pick up where your curiosity left off.</p>
+          </div>
+          {authState === "checking" ? (
+            <div className="signin-loading" role="status">Checking your session<span className="loading-dots">...</span></div>
+          ) : (
+            <form className="signin-form" onSubmit={handleLogin}>
+              <label htmlFor="signin-username">Username</label>
+              <input
+                autoComplete="username"
+                autoFocus
+                id="signin-username"
+                maxLength={256}
+                onChange={(event) => setUsername(event.target.value)}
+                required
+                value={username}
+              />
+              <label htmlFor="signin-password">Password</label>
+              <input
+                autoComplete="current-password"
+                id="signin-password"
+                maxLength={256}
+                onChange={(event) => setPassword(event.target.value)}
+                required
+                type="password"
+                value={password}
+              />
+              {authError && <p className="signin-error" role="alert">{authError}</p>}
+              <button className="signin-submit" disabled={authPending} type="submit">
+                <span>{authPending ? "Opening your library" : "Enter your library"}</span>
+                <span aria-hidden="true">{authPending ? "…" : "↗"}</span>
+              </button>
+            </form>
+          )}
+          <footer className="signin-footer">
+            <span>NO FEED. JUST WHAT YOU CHOOSE TO KEEP.</span>
+            <span>REEL2NOTES <i>©</i> 2026</span>
+          </footer>
+        </section>
+      </main>
+    );
+  }
+
   return (
-    <div className="min-h-screen bg-[#111214] text-[#ECEEF2] flex flex-col">
+    <div className="portal-shell min-h-screen bg-[#111214] text-[#ECEEF2] flex flex-col">
       {/* Top Bar */}
-      <header className="h-12 border-b border-white/[0.08] px-6 flex items-center justify-between bg-[#141619]">
-        <div className="flex items-center gap-3">
-          <BookOpen className="w-4 h-4 text-amber-400" strokeWidth={1.5} />
-          <span className="text-sm font-medium tracking-tight">reel2notes</span>
-          <span className="text-xs text-zinc-500">local · 127.0.0.1</span>
-          <div className="ml-4 flex items-center gap-1 bg-[#111214] p-0.5 rounded-md border border-white/[0.07]">
+      <header className="portal-topbar h-12 border-b border-white/[0.08] px-6 flex items-center justify-between bg-[#141619]">
+        <div className="portal-brand-row flex items-center gap-3">
+          <span className="portal-monogram">r<span>2</span>n</span>
+          <span className="portal-wordmark">reel<span>2</span>notes<span className="wordmark-period">.</span></span>
+          <span className="portal-edition">PRIVATE STUDY SPACE</span>
+          <div className="portal-tabs ml-4 flex items-center gap-1 bg-[#111214] p-0.5 rounded-md border border-white/[0.07]">
             <button
               onClick={() => setWorkspaceTab("notes")}
               className={`px-2.5 py-1 rounded text-xs transition cursor-pointer ${
@@ -374,23 +517,26 @@ export default function App() {
             </button>
           </div>
         </div>
-        <div className="flex items-center gap-4 text-xs text-zinc-400">
-          <span>{jobs.length} reels</span>
-          <span>{notes.length} notes</span>
+        <div className="portal-top-actions flex items-center gap-4 text-xs text-zinc-400">
+          <span className="portal-count">{String(jobs.length).padStart(2, "0")} REELS</span>
+          <span className="portal-count">{String(notes.length).padStart(2, "0")} NOTES</span>
           <button
             onClick={handleRunAll}
             disabled={runningBatch}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[#ECEEF2] text-[#111214] font-medium hover:bg-white transition disabled:opacity-50 cursor-pointer"
+            className="portal-run-button inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[#ECEEF2] text-[#111214] font-medium hover:bg-white transition disabled:opacity-50 cursor-pointer"
           >
             <Play className="w-3.5 h-3.5" strokeWidth={1.75} />
             Run pipeline
           </button>
+          {authEnabled && (
+            <button className="portal-signout" onClick={handleLogout} type="button">Sign out <span aria-hidden="true">↗</span></button>
+          )}
         </div>
       </header>
 
       <div className="flex-1 grid grid-cols-1 lg:grid-cols-[300px_1fr] min-h-0">
         {/* Left Sidebar */}
-        <aside className="border-r border-white/[0.08] bg-[#141619]/60 p-4 flex flex-col gap-6 overflow-y-auto">
+        <aside className="portal-sidebar border-r border-white/[0.08] bg-[#141619]/60 p-4 flex flex-col gap-6 overflow-y-auto">
           {/* Ingest */}
           <section className="flex flex-col gap-3">
             <h2 className="text-xs font-medium text-zinc-400">Ingest reel</h2>
@@ -570,7 +716,24 @@ export default function App() {
         </aside>
 
         {/* Main Workspace */}
-        <main className="p-6 flex flex-col gap-6 overflow-y-auto">
+        <main className="portal-main p-6 flex flex-col gap-6 overflow-y-auto">
+          <section className="portal-hero">
+            <div className="portal-hero-copy">
+              <p className="eyebrow"><span className="status-dot" /> YOUR PERSONAL KNOWLEDGE EDIT</p>
+              <h1>Save the scroll.<br /><em>Keep the signal.</em></h1>
+              <p>Turn passing reels into ideas worth coming back to.</p>
+            </div>
+            <div className="portal-hero-index" aria-hidden="true">
+              <span>THE LIBRARY</span>
+              <strong>R<span>2</span>N</strong>
+              <i>VOL. 01&nbsp; / &nbsp;2026</i>
+            </div>
+            <div className="portal-hero-stats">
+              <div><strong>{String(jobs.length).padStart(2, "0")}</strong><span>REELS SAVED</span></div>
+              <div><strong>{String(notes.length).padStart(2, "0")}</strong><span>FIELD NOTES</span></div>
+              <div><strong>{String(reviewQueue.length).padStart(2, "0")}</strong><span>TO REVIEW</span></div>
+            </div>
+          </section>
           {workspaceTab === "graph" ? (
             <section className="border border-white/[0.08] rounded-lg bg-[#16181D] flex-1 flex flex-col min-h-[520px] overflow-hidden">
               <div className="px-5 py-3 border-b border-white/[0.08] flex flex-wrap items-center justify-between gap-3">
