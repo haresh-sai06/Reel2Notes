@@ -221,16 +221,24 @@ def select_runnable(
     else:
         reqs = tuple(requires)
 
+    # Build clause text and parameters together: the JOIN placeholders come
+    # before the WHERE ones, so appending `only_sha256` separately would land
+    # it after the prerequisite statuses and silently match nothing.
     clauses = ["cur.status IN (?, ?)", "cur.attempts < ?"]
+    where_params: list[object] = [str(JobStatus.PENDING), str(JobStatus.FAILED), max_attempts]
     if only_sha256 is not None:
         clauses.append("v.sha256 = ?")
-    joins = []
+        where_params.append(only_sha256)
+    joins: list[str] = []
+    join_params: list[object] = []
     for i, req in enumerate(reqs):
         alias = f"req{i}"
         joins.append(
             f"JOIN stage_runs {alias} ON {alias}.sha256 = v.sha256 AND {alias}.stage = ?"
         )
+        join_params.append(str(req))
         clauses.append(f"{alias}.status = ?")
+        where_params.append(str(JobStatus.SUCCEEDED))
     sql = (
         "SELECT v.* FROM videos v "
         "JOIN stage_runs cur ON cur.sha256 = v.sha256 AND cur.stage = ? "
@@ -239,15 +247,7 @@ def select_runnable(
         + " AND ".join(clauses)
         + " ORDER BY v.added_at, v.sha256"
     )
-    # SQL placeholder order: cur.stage, req stages, then WHERE status params
-    params: list[object] = (
-        [str(stage)]
-        + [str(r) for r in reqs]
-        + [str(JobStatus.PENDING), str(JobStatus.FAILED), max_attempts]
-        + [str(JobStatus.SUCCEEDED)] * len(reqs)
-    )
-    if only_sha256 is not None:
-        params.append(only_sha256)
+    params: list[object] = [str(stage)] + join_params + where_params
     return [_row_to_video(r) for r in conn.execute(sql, params).fetchall()]
 
 
