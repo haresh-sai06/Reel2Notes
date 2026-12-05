@@ -31,7 +31,7 @@ llm:
   temperature: 0.1
 
 ffmpeg:
-  binary: C:/Users/share/AppData/Local/Microsoft/WinGet/Packages/Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe/ffmpeg-9.1-full_build/bin/ffmpeg.exe
+  binary: ffmpeg
   audio_sample_rate: 16000 # 16 kHz
   audio_channels: 1        # mono
 
