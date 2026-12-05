@@ -209,9 +209,11 @@ def select_runnable(
     stage: Stage,
     requires: tuple[Stage, ...] | Stage | None,
     max_attempts: int,
+    only_sha256: str | None = None,
 ) -> list[Video]:
     """Videos whose required prerequisite stages are all succeeded and current
-    stage is pending/failed with attempts < max_attempts. Ordered by added_at, sha256."""
+    stage is pending/failed with attempts < max_attempts. Ordered by added_at, sha256.
+    `only_sha256` narrows the batch to a single video (per-reel run)."""
     if requires is None:
         reqs: tuple[Stage, ...] = ()
     elif isinstance(requires, Stage):
@@ -220,6 +222,8 @@ def select_runnable(
         reqs = tuple(requires)
 
     clauses = ["cur.status IN (?, ?)", "cur.attempts < ?"]
+    if only_sha256 is not None:
+        clauses.append("v.sha256 = ?")
     joins = []
     for i, req in enumerate(reqs):
         alias = f"req{i}"
@@ -242,6 +246,8 @@ def select_runnable(
         + [str(JobStatus.PENDING), str(JobStatus.FAILED), max_attempts]
         + [str(JobStatus.SUCCEEDED)] * len(reqs)
     )
+    if only_sha256 is not None:
+        params.append(only_sha256)
     return [_row_to_video(r) for r in conn.execute(sql, params).fetchall()]
 
 

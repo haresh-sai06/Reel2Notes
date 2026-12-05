@@ -85,6 +85,7 @@ def run_stage(
     max_attempts: int | None = None,
     base_backoff_seconds: float | None = None,
     backoff_cap_seconds: float | None = None,
+    only_sha256: str | None = None,
     sleep: Callable[[float], None] = time.sleep,
 ) -> StageResult:
     """Run one stage across the whole batch.
@@ -112,15 +113,19 @@ def run_stage(
     if stage == Stage.RESOLVE:
         from reel2notes.stages.resolve import run_resolve_stage
 
-        return run_resolve_stage(cfg, conn, logger, max_attempts=max_attempts, sleep=sleep)
+        return run_resolve_stage(
+            cfg, conn, logger, max_attempts=max_attempts, only_sha256=only_sha256, sleep=sleep
+        )
 
     if stage == Stage.WRITE and type(PROCESSORS.get(stage)).__name__ == "WriteProcessor":
         from reel2notes.stages.writing import run_write_stage
 
-        return run_write_stage(cfg, conn, logger, max_attempts=max_attempts, sleep=sleep)
+        return run_write_stage(
+            cfg, conn, logger, max_attempts=max_attempts, only_sha256=only_sha256, sleep=sleep
+        )
 
     with stage_span(logger, stage):
-        runnable: list[Video] = select_runnable(conn, stage, requires, max_attempts)
+        runnable: list[Video] = select_runnable(conn, stage, requires, max_attempts, only_sha256)
         if not runnable:
             if callable(info):
                 info("nothing_to_do", stage=str(stage))
@@ -137,7 +142,7 @@ def run_stage(
                 for video in runnable:
                     ok = _attempt(ctx, proc, stage, video, result)
                     failed_this_round = failed_this_round or not ok
-                runnable = select_runnable(conn, stage, requires, max_attempts)
+                runnable = select_runnable(conn, stage, requires, max_attempts, only_sha256)
                 if runnable and failed_this_round:
                     sleep(backoff_seconds(round_no, base, cap))
         finally:
@@ -152,12 +157,13 @@ def run_all(
     conn: sqlite3.Connection,
     logger: object,
     *,
+    only_sha256: str | None = None,
     sleep: Callable[[float], None] = time.sleep,
 ) -> list[StageResult]:
     """Run every registered stage in pipeline order; GPU freed between stages."""
     results: list[StageResult] = []
     for stage in active_order():
-        results.append(run_stage(stage, cfg, conn, logger, sleep=sleep))
+        results.append(run_stage(stage, cfg, conn, logger, only_sha256=only_sha256, sleep=sleep))
         free_gpu_memory(logger)  # no model swapping: one GPU model at a time
     return results
 

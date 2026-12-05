@@ -342,6 +342,38 @@ def test_cookies_report_stale_after_a_week(client: TestClient, tmp_path: Path) -
     assert status["updated_at"] is not None
 
 
+def test_run_single_reel_runs_only_that_video(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    import reel2notes.api as api
+
+    client.post("/upload", files=[("files", ("one.mp4", b"single-reel-bytes", "video/mp4"))], data={"caption": ""})
+    sha = client.get("/jobs").json()[0]["sha256"]
+
+    calls: dict[str, object] = {}
+
+    def fake_run_all(cfg: object, conn: object, logger: object, *, only_sha256: str | None = None, **kw: object) -> list:
+        calls["sha"] = only_sha256
+        return []
+
+    monkeypatch.setattr(api, "run_all", fake_run_all)
+    r = client.post(f"/jobs/{sha}/run")
+    assert r.status_code == 200 and r.json()["sha256"] == sha
+    assert calls["sha"] == sha  # scoped to this reel, not the whole batch
+    assert client.post("/jobs/" + "0" * 64 + "/run").status_code == 404
+
+
+def test_select_runnable_can_scope_to_one_video(tmp_path: Path) -> None:
+    from reel2notes.db import add_video, connect, select_runnable
+    from reel2notes.models.job import Stage
+
+    conn = connect(tmp_path / "scope.db")
+    add_video(conn, "a" * 64, "/inbox/a.mp4")
+    add_video(conn, "b" * 64, "/inbox/b.mp4")
+
+    scoped = select_runnable(conn, Stage.TRANSCRIBE, (), 3, only_sha256="b" * 64)
+    assert [v.sha256 for v in scoped] == ["b" * 64]
+    assert len(select_runnable(conn, Stage.TRANSCRIBE, (), 3)) == 2
+
+
 def test_settings_get(client: TestClient) -> None:
     r = client.get("/api/settings")
     assert r.status_code == 200

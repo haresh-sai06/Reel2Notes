@@ -13,6 +13,7 @@
     { "source": "/search", "destination": "http://YOUR_API_HOST/search" },
     { "source": "/run", "destination": "http://YOUR_API_HOST/run" },
     { "source": "/export-anki", "destination": "http://YOUR_API_HOST/export-anki" },
-    { "source": "/api/(.*)", "destination": "http://YOUR_API_HOST/api/$1" }
+    { "source": "/api/(.*)", "destination": "http://YOUR_API_HOST/api/$1" },
+    { "source": "/(.*)", "destination": "/index.html" }
   ]
 }

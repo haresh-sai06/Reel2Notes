@@ -195,6 +195,7 @@ def run_resolve_stage(
     logger: object,
     *,
     max_attempts: int | None = None,
+    only_sha256: str | None = None,
     sleep: Callable[[float], None] = time.sleep,  # noqa: ARG001 - retry handled by pipeline-level wrapper
 ) -> StageResult:
     stage = Stage.RESOLVE
@@ -215,7 +216,7 @@ def run_resolve_stage(
     requires = requires_of(stage, order)
 
     with stage_span(logger, stage):
-        runnable = select_runnable(conn, stage, requires, max_attempts)
+        runnable = select_runnable(conn, stage, requires, max_attempts, only_sha256)
         if not runnable:
             if callable(info):
                 info("nothing_to_do", stage=str(stage))
