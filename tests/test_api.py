@@ -309,6 +309,19 @@ def test_upload_url_keeps_full_ytdlp_login_error(client: TestClient, monkeypatch
     assert "cookies.txt" in detail
 
 
+def test_cookies_upload_and_status(client: TestClient, tmp_path: Path) -> None:
+    assert client.get("/api/cookies").json() == {"configured": False, "bytes": 0}
+    content = "# Netscape HTTP Cookie File\n.instagram.com\tTRUE\t/\tTRUE\t0\tsessionid\tabc\n"
+    r = client.post("/api/cookies", files={"file": ("cookies.txt", content.encode(), "text/plain")})
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "saved"
+    assert (tmp_path / "cookies.txt").read_text(encoding="utf-8") == content  # data/ on the server
+    assert client.get("/api/cookies").json()["configured"] is True
+
+    bad = client.post("/api/cookies", files={"file": ("cookies.txt", b"not a cookie export", "text/plain")})
+    assert bad.status_code == 400
+
+
 def test_settings_get(client: TestClient) -> None:
     r = client.get("/api/settings")
     assert r.status_code == 200
