@@ -13,6 +13,7 @@ import tempfile
 import threading
 import urllib.error
 import urllib.request
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -130,6 +131,33 @@ def _download_with_cobalt(url: str, dest_dir: Path, cobalt_url: str) -> Path:
     return dest
 
 
+_COOKIE_STALE_AFTER_DAYS = 7
+
+
+def _cookie_freshness(path: Path, now: datetime | None = None) -> dict[str, Any]:
+    """Age of the stored cookies.txt so stale cookies are visible before a fetch fails."""
+    if not path.exists():
+        return {
+            "configured": False,
+            "bytes": 0,
+            "updated_at": None,
+            "age_days": None,
+            "stale": False,
+            "stale_after_days": _COOKIE_STALE_AFTER_DAYS,
+        }
+    stat = path.stat()
+    updated = datetime.fromtimestamp(stat.st_mtime, tz=timezone.utc)
+    age_days = ((now or datetime.now(timezone.utc)) - updated).total_seconds() / 86400
+    return {
+        "configured": True,
+        "bytes": stat.st_size,
+        "updated_at": updated.isoformat(),
+        "age_days": round(age_days, 2),
+        "stale": age_days > _COOKIE_STALE_AFTER_DAYS,
+        "stale_after_days": _COOKIE_STALE_AFTER_DAYS,
+    }
+
+
 def _looks_like_netscape_cookies(text: str) -> bool:
     """Netscape cookies.txt: a header comment or 7 tab-separated fields per line."""
     if "# Netscape HTTP Cookie File" in text or "# HTTP Cookie File" in text:
@@ -207,7 +235,11 @@ def create_app(cfg: AppConfig) -> FastAPI:
         public_static = path.startswith(("/static/", "/assets/"))
         if auth_enabled and not public_path and not public_static:
             if request.session.get("username") != auth_username:
-                return JSONResponse(status_code=401, content={"detail": "authentication required"})
+                return JSONResponse(
+                    status_code=401,
+                    content={"detail": "authentication required"},
+                    headers={"Cache-Control": "no-store"},
+                )
         response = await call_next(request)
         if auth_enabled and not public_static:
             response.headers["Cache-Control"] = "no-store"
@@ -397,12 +429,11 @@ def create_app(cfg: AppConfig) -> FastAPI:
         tmp.write_text(text, encoding="utf-8")
         os.chmod(tmp, 0o600)
         tmp.replace(dest)
-        return {"status": "saved", "bytes": len(data)}
+        return {"status": "saved", **_cookie_freshness(dest)}
 
     @app.get("/api/cookies")
     def cookies_status() -> dict[str, Any]:
-        dest = _cookies_path()
-        return {"configured": dest.exists(), "bytes": dest.stat().st_size if dest.exists() else 0}
+        return _cookie_freshness(_cookies_path())
 
     # ---------------- jobs ----------------
     @app.get("/jobs")

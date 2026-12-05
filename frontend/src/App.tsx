@@ -34,6 +34,19 @@ type Level = "beginner" | "intermediate" | "deep";
 type ViewerMode = Level | "quiz";
 type WorkspaceTab = "notes" | "graph";
 
+interface CookiesInfo {
+  configured: boolean;
+  age_days: number | null;
+  stale: boolean;
+}
+
+function formatCookieAge(days: number | null | undefined): string {
+  if (days === null || days === undefined) return "saved";
+  if (days < 1) return "saved today";
+  const whole = Math.floor(days);
+  return `saved ${whole} day${whole === 1 ? "" : "s"} ago`;
+}
+
 interface QuizItem {
   question: string;
   answer: string;
@@ -172,7 +185,7 @@ export default function App() {
   const [caption, setCaption] = useState("");
   const [reelUrl, setReelUrl] = useState("");
   const [browserCookies, setBrowserCookies] = useState("");
-  const [hasCookies, setHasCookies] = useState(false);
+  const [cookiesInfo, setCookiesInfo] = useState<CookiesInfo | null>(null);
   const [autoRun, setAutoRun] = useState(true);
   const [copiedBookmarklet, setCopiedBookmarklet] = useState(false);
   const [statusMsg, setStatusMsg] = useState("");
@@ -357,7 +370,7 @@ export default function App() {
   async function refreshCookies() {
     try {
       const res = await fetch("/api/cookies");
-      if (res.ok) setHasCookies((await res.json()).configured);
+      if (res.ok) setCookiesInfo(await res.json());
     } catch {
       /* ignore */
     }
@@ -374,7 +387,7 @@ export default function App() {
       setStatusMsg(`Error: ${data.detail || res.status}`);
       return;
     }
-    setHasCookies(true);
+    setCookiesInfo({ configured: true, age_days: data.age_days ?? 0, stale: Boolean(data.stale) });
     setStatusMsg(`cookies.txt saved on server (${data.bytes} bytes)`);
   }
 
@@ -651,7 +664,13 @@ export default function App() {
                 </button>
               </div>
               <div className="flex items-center justify-between gap-2 text-[11px] text-zinc-500">
-                <span>{hasCookies ? "Server cookies.txt: saved" : "Server cookies.txt: none"}</span>
+                <span className={cookiesInfo?.stale ? "text-amber-400" : ""}>
+                  {cookiesInfo?.configured
+                    ? `Server cookies.txt: ${formatCookieAge(cookiesInfo.age_days)}${
+                        cookiesInfo.stale ? " · may be stale, re-upload" : ""
+                      }`
+                    : "Server cookies.txt: none"}
+                </span>
                 <label
                   className="flex items-center gap-1 cursor-pointer text-zinc-400 hover:text-zinc-200"
                   title="Upload a Netscape cookies.txt for login-walled posts"
