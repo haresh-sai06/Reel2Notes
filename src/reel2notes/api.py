@@ -767,6 +767,7 @@ export REEL2NOTES_LLM_API_BASE_URL={cfg.llm.api_base_url}
 export REEL2NOTES_WHISPER_DEVICE=cpu
 export REEL2NOTES_WHISPER_COMPUTE_TYPE=int8
 export REEL2NOTES_OCR_ENGINE=rapidocr
+export REEL2NOTES_FFMPEG_BINARY=ffmpeg
 export {cfg.llm.api_key_env}={api_key}
 export REEL2NOTES_PATHS_INBOX=/opt/reel2notes/data/inbox
 export REEL2NOTES_PATHS_CACHE=/opt/reel2notes/data/cache
