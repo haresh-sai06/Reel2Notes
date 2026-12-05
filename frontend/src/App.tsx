@@ -7,6 +7,7 @@ import {
   Clock,
   Eye,
   EyeOff,
+  FileUp,
   FileVideo,
   HelpCircle,
   Link2,
@@ -171,6 +172,7 @@ export default function App() {
   const [caption, setCaption] = useState("");
   const [reelUrl, setReelUrl] = useState("");
   const [browserCookies, setBrowserCookies] = useState("");
+  const [hasCookies, setHasCookies] = useState(false);
   const [autoRun, setAutoRun] = useState(true);
   const [copiedBookmarklet, setCopiedBookmarklet] = useState(false);
   const [statusMsg, setStatusMsg] = useState("");
@@ -299,6 +301,7 @@ export default function App() {
     if (authState !== "signedIn") return;
     refreshJobs();
     refreshNotes();
+    refreshCookies();
     const id = setInterval(() => {
       refreshJobs();
       refreshNotes();
@@ -349,6 +352,30 @@ export default function App() {
       }`
     );
     refreshJobs();
+  }
+
+  async function refreshCookies() {
+    try {
+      const res = await fetch("/api/cookies");
+      if (res.ok) setHasCookies((await res.json()).configured);
+    } catch {
+      /* ignore */
+    }
+  }
+
+  async function handleCookiesUpload(files: FileList | null) {
+    const file = files?.[0];
+    if (!file) return;
+    const fd = new FormData();
+    fd.append("file", file, file.name);
+    const res = await fetch("/api/cookies", { method: "POST", body: fd });
+    const data = await res.json();
+    if (!res.ok) {
+      setStatusMsg(`Error: ${data.detail || res.status}`);
+      return;
+    }
+    setHasCookies(true);
+    setStatusMsg(`cookies.txt saved on server (${data.bytes} bytes)`);
   }
 
   async function handleRunAll() {
@@ -622,6 +649,22 @@ export default function App() {
                 >
                   Fetch URL
                 </button>
+              </div>
+              <div className="flex items-center justify-between gap-2 text-[11px] text-zinc-500">
+                <span>{hasCookies ? "Server cookies.txt: saved" : "Server cookies.txt: none"}</span>
+                <label
+                  className="flex items-center gap-1 cursor-pointer text-zinc-400 hover:text-zinc-200"
+                  title="Upload a Netscape cookies.txt for login-walled posts"
+                >
+                  <FileUp className="w-3.5 h-3.5" strokeWidth={1.5} />
+                  Upload
+                  <input
+                    type="file"
+                    accept=".txt,text/plain"
+                    className="hidden"
+                    onChange={(e) => handleCookiesUpload(e.target.files)}
+                  />
+                </label>
               </div>
               <input
                 type="text"

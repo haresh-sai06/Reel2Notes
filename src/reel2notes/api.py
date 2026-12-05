@@ -130,6 +130,15 @@ def _download_with_cobalt(url: str, dest_dir: Path, cobalt_url: str) -> Path:
     return dest
 
 
+def _looks_like_netscape_cookies(text: str) -> bool:
+    """Netscape cookies.txt: a header comment or 7 tab-separated fields per line."""
+    if "# Netscape HTTP Cookie File" in text or "# HTTP Cookie File" in text:
+        return True
+    return any(
+        line.count("\t") >= 6 for line in text.splitlines() if line.strip() and not line.startswith("#")
+    )
+
+
 def _ytdlp_failure(stderr: str, stdout: str, cookies_file: Path) -> str:
     """Keep yt-dlp's full ERROR line and add a hint when the post needs a login session."""
     text = f"{stderr or ''}\n{stdout or ''}"
@@ -366,6 +375,34 @@ def create_app(cfg: AppConfig) -> FastAPI:
                 return {"added": [], "duplicates": [downloaded.name], "caption": req.caption, "auto_started": False}
             finally:
                 conn.close()
+
+    # ---------------- cookies (URL ingest auth) ----------------
+    def _cookies_path() -> Path:
+        return cfg.paths.inbox.parent / "cookies.txt"
+
+    @app.post("/api/cookies")
+    async def upload_cookies(file: UploadFile = File(...)) -> dict[str, Any]:
+        """Store the Netscape cookies.txt that yt-dlp uses for login-walled posts."""
+        data = await file.read()
+        if len(data) > 2 * 1024 * 1024:
+            raise HTTPException(status_code=400, detail="cookies file is larger than 2 MiB")
+        text = data.decode("utf-8", "replace")
+        if not _looks_like_netscape_cookies(text):
+            raise HTTPException(
+                status_code=400,
+                detail="not a Netscape cookies.txt export (use a 'Get cookies.txt' browser extension)",
+            )
+        dest = _cookies_path()
+        tmp = dest.with_name(dest.name + ".tmp")
+        tmp.write_text(text, encoding="utf-8")
+        os.chmod(tmp, 0o600)
+        tmp.replace(dest)
+        return {"status": "saved", "bytes": len(data)}
+
+    @app.get("/api/cookies")
+    def cookies_status() -> dict[str, Any]:
+        dest = _cookies_path()
+        return {"configured": dest.exists(), "bytes": dest.stat().st_size if dest.exists() else 0}
 
     # ---------------- jobs ----------------
     @app.get("/jobs")
