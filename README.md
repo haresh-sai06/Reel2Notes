@@ -288,7 +288,7 @@ swap=4GB
 
 **Small always-on instance serves ONLY vault + search + API**; **GPU work stays on your laptop**, or on an **on-demand GPU spot instance started/stopped by a script**. Nothing here scrapes; synced vault is your data.
 
-- **Serving node (small, always-on; no GPU):** e.g. `t4g.small`/`t3.small`. Run `api` image; mount a synced vault + SQLite + concepts index; expose API behind your own auth/TLS + bind private subnet (local bind is a default, not the AWS boundary!). Semantic `/search` needs read access to embeddings + an embedding model reachable (or precomputed index); **no GPU stages run here**.
+- **Serving node (small, always-on; no GPU):** e.g. `t4g.small`/`t3.small`. Run the [AWS serving stack](./infra/aws/README.md), which requires an admin username, password, and session secret in `.env`, terminates TLS with Caddy, and protects application APIs with an HTTP-only session cookie. Semantic `/search` needs read access to embeddings + an embedding model reachable (or precomputed index); **no GPU stages run here**.
 - **Vault sync:** `git` vault (Phase 8 auto-commits) â†’ push/pull a remote; or `aws s3 sync data/vault s3://bucket/vault`. Serving node pulls; laptop pushes after `publish`.
 - **GPU work on laptop (default):** laptop runs `worker`; syncs `data/` (SQLite + cache + concepts + vault) to serving node / S3; serving node reloads.
 - **On-demand GPU spot instance (start/stop by script):** `g4dn.xlarge`/`g5.xlarge` (T4/A10; 16 GB, one model at a time) + AMI w/ NVIDIA driver + Docker + toolkit + this image. Script:
@@ -312,3 +312,11 @@ ssh -o StrictHostKeyChecking=no "ec2-user@$IP" '
 
 Keep S3/IAM + keys in your AWS setup; **no secrets in repo**. Spot GPU quotas/costs are yours. This is an appendix; nothing in the local pipeline requires AWS.
 
+## Agent skills
+
+Project skills live in `.agents/skills/` and are available to GitHub Copilot and other compatible agents. The selected skills are pinned to upstream commits; source revisions are recorded in each skill's metadata, and license details are in the [third-party notices](.agents/skills/THIRD_PARTY_NOTICES.md).
+
+- [Karpathy guidelines](.agents/skills/karpathy-guidelines/SKILL.md) — keep changes simple, surgical, and verifiable.
+- [Cloudflare security audit](.agents/skills/security-audit/SKILL.md) — defensive, source-first security guidance; use the full workflow only for an explicitly requested audit.
+- [Test-driven development](.agents/skills/test-driven-development/SKILL.md) and [systematic debugging](.agents/skills/systematic-debugging/SKILL.md) — implementation and diagnosis workflows.
+- [Frontend UI engineering](.agents/skills/frontend-ui-engineering/SKILL.md) and [API/interface design](.agents/skills/api-and-interface-design/SKILL.md) — the project's web UI and FastAPI boundaries.

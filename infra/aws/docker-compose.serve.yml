@@ -13,8 +13,13 @@ services:
       - reel2notes-cache:/root/.cache
     env_file:
       - ../../.env
+    environment:
+      REEL2NOTES_AUTH_USERNAME: ${REEL2NOTES_AUTH_USERNAME:?Set REEL2NOTES_AUTH_USERNAME in .env}
+      REEL2NOTES_AUTH_PASSWORD: ${REEL2NOTES_AUTH_PASSWORD:?Set REEL2NOTES_AUTH_PASSWORD in .env}
+      REEL2NOTES_AUTH_SESSION_SECRET: ${REEL2NOTES_AUTH_SESSION_SECRET:?Set REEL2NOTES_AUTH_SESSION_SECRET in .env}
+      REEL2NOTES_AUTH_COOKIE_SECURE: "true"
     healthcheck:
-      test: ["CMD-SHELL", "python -c \"import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/jobs',timeout=3).status==200 else 1)\""]
+      test: ["CMD-SHELL", "python -c \"import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health',timeout=3).status==200 else 1)\""]
       interval: 15s
       timeout: 5s
       retries: 5

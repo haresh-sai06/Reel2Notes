@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -24,7 +25,14 @@ def _cfg(tmp_path: Path) -> AppConfig:
 
 
 @pytest.fixture()
-def client(tmp_path: Path) -> TestClient:
+def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
+    for key in (
+        "REEL2NOTES_AUTH_USERNAME",
+        "REEL2NOTES_AUTH_PASSWORD",
+        "REEL2NOTES_AUTH_SESSION_SECRET",
+        "REEL2NOTES_AUTH_COOKIE_SECURE",
+    ):
+        monkeypatch.delenv(key, raising=False)
     app = create_app(_cfg(tmp_path))
     return TestClient(app)
 
@@ -139,6 +147,55 @@ def test_health_endpoint(client: TestClient) -> None:
     r = client.get("/health")
     assert r.status_code == 200
     assert r.json() == {"status": "ok"}
+
+
+def test_admin_authentication_protects_api_and_serves_login(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("REEL2NOTES_AUTH_USERNAME", "admin")
+    monkeypatch.setenv("REEL2NOTES_AUTH_PASSWORD", "a-strong-password")
+    monkeypatch.setenv("REEL2NOTES_AUTH_SESSION_SECRET", "test-session-secret-that-is-long-enough")
+    monkeypatch.setenv("REEL2NOTES_AUTH_COOKIE_SECURE", "true")
+    client = TestClient(create_app(_cfg(tmp_path)), base_url="https://testserver")
+
+    assert client.get("/health").status_code == 200
+    login_page = client.get("/")
+    assert login_page.status_code == 200
+    assert '<div id="root"></div>' in login_page.text
+    script = re.search(r'<script type="module" crossorigin src="([^"]+)"', login_page.text)
+    assert script is not None
+    assert "PRIVATE STUDY SPACE" in client.get(script.group(1)).text
+    assert client.get("/api/auth/status").json() == {"enabled": True, "authenticated": False}
+    for path in ("/jobs", "/notes", "/api/settings", "/api/progress/history"):
+        response = client.get(path)
+        assert response.status_code == 401
+        assert response.json() == {"detail": "authentication required"}
+    assert client.post("/run").status_code == 401
+    assert client.post("/api/settings", json={}).status_code == 401
+
+    rejected = client.post(
+        "/api/auth/login", json={"username": "admin", "password": "wrong-password"}
+    )
+    assert rejected.status_code == 401
+    accepted = client.post(
+        "/api/auth/login", json={"username": "admin", "password": "a-strong-password"}
+    )
+    assert accepted.status_code == 200
+    assert "reel2notes_session=" in accepted.headers["set-cookie"]
+    assert "httponly" in accepted.headers["set-cookie"].lower()
+    assert "secure" in accepted.headers["set-cookie"].lower()
+    assert accepted.headers["cache-control"] == "no-store"
+    assert client.get("/api/auth/status").json() == {"enabled": True, "authenticated": True}
+    assert client.get("/jobs").status_code == 200
+
+    assert client.post("/api/auth/logout").status_code == 200
+    assert client.get("/jobs").status_code == 401
+
+
+def test_auth_configuration_must_be_complete(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("REEL2NOTES_AUTH_USERNAME", "admin")
+    monkeypatch.delenv("REEL2NOTES_AUTH_PASSWORD", raising=False)
+    monkeypatch.delenv("REEL2NOTES_AUTH_SESSION_SECRET", raising=False)
+    with pytest.raises(ValueError, match="Set REEL2NOTES_AUTH_USERNAME"):
+        create_app(_cfg(tmp_path))
 
 
 def test_upload_url_downloads_and_dedups(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:

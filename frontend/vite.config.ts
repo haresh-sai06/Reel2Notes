@@ -6,7 +6,7 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   build: {
     outDir: "../web",
-    emptyOutDir: true,
+    emptyOutDir: false,
   },
   server: {
     proxy: {
@@ -17,6 +17,7 @@ export default defineConfig({
       "/search": "http://127.0.0.1:8000",
       "/run": "http://127.0.0.1:8000",
       "/health": "http://127.0.0.1:8000",
+      "/api": "http://127.0.0.1:8000",
     },
   },
 });
