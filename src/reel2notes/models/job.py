@@ -90,3 +90,4 @@ class StageRun(BaseModel):
     finished_at: str | None = None
     attempts: int = 0
     error: str | None = None
+    logs: str | None = None

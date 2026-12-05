@@ -12,6 +12,8 @@ function isRunning(job: Job): boolean {
 export function Processing() {
   const { jobs, status, setStatus, refresh } = useAppData();
   const [busy, setBusy] = useState<string | null>(null);
+  const [showLogs, setShowLogs] = useState<{ sha256: string; stage: string } | null>(null);
+  const [selectedLogs, setSelectedLogs] = useState<string>("");
 
   const running = jobs.filter(isRunning);
   const failed = jobs.filter(jobHasFailed);
@@ -132,6 +134,23 @@ export function Processing() {
           </table>
         </div>
       </section>
+
+      {showLogs && (
+        <div className="fixed inset-0 bg-black/40 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-[#16181D] rounded-lg p-6 max-w-lg w-full border-white/[0.08]" role="dialog" aria-modal="true" aria-labelledby="logs-title">
+            <h2 id="logs-title" className="text-xl font-medium text-zinc-100 mb-4">Stage Logs</h2>
+            <button
+              onClick={() => setShowLogs(null)}
+              className="absolute top-3 right-3 text-zinc-400 hover:text-amber-300"
+              aria-label="Close logs"
+            >
+              <XCircle className="w-4 h-4" />
+            </button>
+            <div className="h-[400px] overflow-y-auto text-[10px] text-zinc-400 whitespace-pre-wrap">{selectedLogs || "No logs available"}</div>
+            <p className="mt-4 text-xs text-zinc-500 text-center">Copy and share these logs with support</p>
+          </div>
+        </div>
+      )}
     </>
   );
 }

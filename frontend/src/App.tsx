@@ -188,7 +188,7 @@ export default function App() {
     <AppDataProvider onUnauthorized={() => setAuthState("signedOut")}>
       <Routes>
         <Route element={<Layout authEnabled={authEnabled} onLogout={handleLogout} />}>
-          <Route index element={<Overview />} />
+          <Route index element={<Reels />} />
           <Route path="reels" element={<Reels />} />
           <Route path="reels/:sha" element={<ReelDetail />} />
           <Route path="processing" element={<Processing />} />

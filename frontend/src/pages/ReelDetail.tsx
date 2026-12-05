@@ -25,6 +25,8 @@ export function ReelDetail() {
   const { sha = "" } = useParams();
   const { jobs, notes, status, setStatus, refresh } = useAppData();
   const [busy, setBusy] = useState(false);
+  const [showLogs, setShowLogs] = useState<string | null>(null);
+  const [selectedLogs, setSelectedLogs] = useState<string>("");
   const job = jobs.find((j) => j.sha256 === sha);
   const note = noteForSha(notes, sha);
   const byStage = Object.fromEntries((job?.stages || []).map((s) => [s.stage, s]));
@@ -122,11 +124,21 @@ export function ReelDetail() {
           {STAGES.map((stage) => {
             const run = byStage[stage];
             const stageStatus: StageStatus = run?.status ?? "pending";
+            const stageLogs = run?.logs ?? "";
             return (
               <li key={stage} className="py-2 flex items-start justify-between gap-3 text-xs">
                 <div>
                   <div className="text-zinc-200 capitalize">{stage}</div>
                   {run?.error && <div className="text-[11px] text-red-300/90 mt-0.5 break-all">{run.error}</div>}
+                  {stageLogs && (
+                    <button
+                      onClick={() => setShowLogs(stage)}
+                      className="text-xs text-amber-400 hover:text-amber-200 underline cursor-pointer"
+                      title="View logs"
+                    >
+                      View logs
+                    </button>
+                  )}
                 </div>
                 <div className="text-right shrink-0">
                   <div className={STATUS_STYLES[stageStatus]}>{stageStatus}</div>
@@ -138,6 +150,17 @@ export function ReelDetail() {
             );
           })}
         </ul>
+
+        {showLogs && (
+          <div className="mt-4 p-3 bg-[#16181D] rounded border-white/[0.08] text-[11px] text-zinc-300 overflow-auto max-h-[300px]">
+            <p className="font-medium text-zinc-200 mb-2">{selectedLogs} logs</p>
+            <pre className="text-[10px] text-zinc-400 whitespace-pre-wrap">{selectedLogs || "No logs available"}</pre>
+            <button
+              onClick={() => setShowLogs(null)}
+              className="mt-2 text-xs text-amber-300 hover:text-zinc-200 underline cursor-pointer float-right"
+            >Close</button>
+          </div>
+        )}
       </section>
     </>
   );

@@ -34,6 +34,7 @@ class ProcessOutcome:
     """Per-video result. skipped=True means output already cached."""
 
     skipped: bool = False
+    logs: str | None = None
 
 
 class StageProcessor(Protocol):
@@ -179,6 +180,7 @@ def _attempt(
     info = getattr(logger, "info", None)
     warning = getattr(logger, "warning", None)
     sha256 = video.sha256
+    logs: str | None = None
     try:
         mark_running(ctx.conn, sha256, stage)
         if callable(info):
@@ -193,9 +195,13 @@ def _attempt(
             }
         )
         outcome = proc.process(ctx, video)
+        # Capture stdout/stderr logs from the stage process
+        logs = getattr(outcome, "logs", None)
     except Exception as exc:  # noqa: BLE001 - mark failed, keep batch going
         reason = f"{type(exc).__name__}: {exc}"
-        _safe_mark_failed(ctx.conn, sha256, stage, reason)
+        # Use the error reason as logs so users can see what went wrong
+        logs = logs or reason
+        _safe_mark_failed(ctx.conn, sha256, stage, reason, logs or None)
         result.failed += 1
         bus.emit(
             {
@@ -210,7 +216,7 @@ def _attempt(
         if callable(warning):
             warning("job_failed", stage=str(stage), sha256=sha256, source_file=video.path, reason=reason)
         return False
-    mark_succeeded(ctx.conn, sha256, stage)
+    mark_succeeded(ctx.conn, sha256, stage, logs or None)
     if outcome.skipped:
         result.skipped += 1
         bus.emit(
@@ -240,9 +246,9 @@ def _attempt(
     return True
 
 
-def _safe_mark_failed(conn: sqlite3.Connection, sha256: str, stage: Stage, reason: str) -> None:
+def _safe_mark_failed(conn: sqlite3.Connection, sha256: str, stage: Stage, reason: str, logs: str | None = None) -> None:
     try:
-        mark_failed(conn, sha256, stage, error=reason)
+        mark_failed(conn, sha256, stage, error=reason, logs=logs)
     except Exception:  # noqa: BLE001 - never mask original error
         pass
 

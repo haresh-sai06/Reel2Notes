@@ -1,4 +1,4 @@
-import { CheckCircle2, Clock, XCircle } from "lucide-react";
+import { CheckCircle2, Clock, XCircle, MoreHorizontal } from "lucide-react";
 import { STAGES, type StageRun } from "../lib/api";
 
 export function StagePills({
@@ -14,6 +14,8 @@ export function StagePills({
       {STAGES.map((stage) => {
         const run = byStage[stage];
         const status = run?.status ?? "pending";
+        const logs = run?.logs ?? "";
+        const hasLogs = Boolean(logs);
         return (
           <span
             key={stage}
@@ -32,6 +34,16 @@ export function StagePills({
             {status === "failed" && <XCircle className="w-2.5 h-2.5" />}
             {status === "running" && <Clock className="w-2.5 h-2.5" />}
             {stage}
+            {hasLogs && (
+              <button
+                onClick={() => alert(logs)}
+                title="View logs"
+                className="ml-1 text-[10px] text-zinc-400 hover:text-amber-300"
+                aria-label="View stage logs"
+              >
+                <MoreHorizontal className="w-2 h-2" />
+              </button>
+            )}
           </span>
         );
       })}
