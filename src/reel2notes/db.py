@@ -32,6 +32,7 @@ CREATE TABLE IF NOT EXISTS stage_runs (
     finished_at TEXT,
     attempts    INTEGER NOT NULL DEFAULT 0,
     error       TEXT,
+    logs        TEXT,
     UNIQUE (sha256, stage)
 );
 CREATE INDEX IF NOT EXISTS idx_stage_runs_stage_status ON stage_runs (stage, status);
@@ -56,6 +57,7 @@ def connect(database: Path) -> sqlite3.Connection:
     conn.executescript(_SCHEMA)
     conn.commit()
     _ensure_caption_column(conn)
+    _ensure_logs_column(conn)
     _migrate_legacy_jobs(conn)
     return conn
 
@@ -65,6 +67,14 @@ def _ensure_caption_column(conn: sqlite3.Connection) -> None:
     cols = {r[1] for r in conn.execute("PRAGMA table_info(videos)")}
     if "caption" not in cols:
         conn.execute("ALTER TABLE videos ADD COLUMN caption TEXT NOT NULL DEFAULT ''")
+        conn.commit()
+
+
+def _ensure_logs_column(conn: sqlite3.Connection) -> None:
+    """Additive migration: add stage_runs.logs if missing."""
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(stage_runs)")}
+    if "logs" not in cols:
+        conn.execute("ALTER TABLE stage_runs ADD COLUMN logs TEXT")
         conn.commit()
 
 
@@ -201,6 +211,7 @@ def _row_to_stage_run(row: sqlite3.Row) -> StageRun:
         finished_at=row["finished_at"],
         attempts=row["attempts"],
         error=row["error"],
+        logs=row["logs"],
     )
 
 
@@ -267,13 +278,13 @@ def mark_running(conn: sqlite3.Connection, sha256: str, stage: Stage) -> StageRu
     return _require_run(conn, sha256, stage)
 
 
-def mark_succeeded(conn: sqlite3.Connection, sha256: str, stage: Stage) -> StageRun:
+def mark_succeeded(conn: sqlite3.Connection, sha256: str, stage: Stage, logs: str | None = None) -> StageRun:
     run = _require_run(conn, sha256, stage)
     _check_transition(run, JobStatus.SUCCEEDED)
     now = _utcnow()
     conn.execute(
-        "UPDATE stage_runs SET status = ?, finished_at = ?, error = NULL WHERE sha256 = ? AND stage = ?",
-        (str(JobStatus.SUCCEEDED), now, sha256, str(stage)),
+        "UPDATE stage_runs SET status = ?, finished_at = ?, error = NULL, logs = ? WHERE sha256 = ? AND stage = ?",
+        (str(JobStatus.SUCCEEDED), now, logs, sha256, str(stage)),
     )
     conn.execute(
         "UPDATE videos SET error = NULL WHERE sha256 = ?", (sha256,)
@@ -283,13 +294,13 @@ def mark_succeeded(conn: sqlite3.Connection, sha256: str, stage: Stage) -> Stage
     return _require_run(conn, sha256, stage)
 
 
-def mark_failed(conn: sqlite3.Connection, sha256: str, stage: Stage, error: str) -> StageRun:
+def mark_failed(conn: sqlite3.Connection, sha256: str, stage: Stage, error: str, logs: str | None = None) -> StageRun:
     run = _require_run(conn, sha256, stage)
     _check_transition(run, JobStatus.FAILED)
     now = _utcnow()
     conn.execute(
-        "UPDATE stage_runs SET status = ?, finished_at = ?, error = ? WHERE sha256 = ? AND stage = ?",
-        (str(JobStatus.FAILED), now, error, sha256, str(stage)),
+        "UPDATE stage_runs SET status = ?, finished_at = ?, error = ?, logs = ? WHERE sha256 = ? AND stage = ?",
+        (str(JobStatus.FAILED), now, error, logs, sha256, str(stage)),
     )
     conn.execute("UPDATE videos SET status = 'failed', error = ? WHERE sha256 = ?", (error, sha256))
     conn.commit()

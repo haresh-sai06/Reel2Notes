@@ -119,7 +119,7 @@ export function Graph() {
                       key={node.slug}
                       onMouseEnter={() => setFocusSlug(node.slug)}
                       onMouseLeave={() => setFocusSlug(null)}
-                      onClick={() => navigate(`/notes/${encodeURIComponent(node.slug)}`)}
+                      onClick={() => navigate(`/library/${encodeURIComponent(node.slug)}`)}
                       className="cursor-pointer"
                     >
                       <circle

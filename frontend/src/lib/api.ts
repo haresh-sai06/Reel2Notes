@@ -16,6 +16,7 @@ export interface StageRun {
   status: StageStatus;
   attempts: number;
   error?: string | null;
+  logs?: string | null;
 }
 
 export interface Job {

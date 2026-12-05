@@ -46,7 +46,7 @@ export function Notes() {
           {visible.map((note) => (
             <Link
               key={note.slug}
-              to={`/notes/${encodeURIComponent(note.slug)}`}
+              to={`/library/${encodeURIComponent(note.slug)}`}
               className="border border-white/[0.08] rounded-lg bg-[#16181D] p-4 hover:border-white/20 transition flex flex-col gap-2"
             >
               <div className="flex items-start justify-between gap-2">
