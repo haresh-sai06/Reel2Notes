@@ -739,7 +739,7 @@ def _launch_spot_worker(cfg: AppConfig, bucket: str) -> str | None:
         instance_type = os.environ.get("REEL2NOTES_SPOT_INSTANCE_TYPE", "m7i-flex.large")
         sg_id = os.environ.get("REEL2NOTES_SPOT_SG", "sg-0304688ee7eac18e3")
         key_name = os.environ.get("REEL2NOTES_SPOT_KEY", "reel2notes-key")
-        serve_url = os.environ.get("REEL2NOTES_SERVE_URL", "http://16.112.191.77")
+        serve_url = os.environ.get("REEL2NOTES_SERVE_URL", "").strip()
         api_key = os.environ.get(cfg.llm.api_key_env, "")
 
         user_data = f"""#!/bin/bash
@@ -796,7 +796,7 @@ export REEL2NOTES_RESOLVE_CONCEPTS_DIR=/opt/reel2notes/data/concepts
     instance_type = os.environ.get("REEL2NOTES_SPOT_INSTANCE_TYPE", "g6.xlarge")
     sg_id = os.environ.get("REEL2NOTES_SPOT_SG", "sg-0304688ee7eac18e3")
     key_name = os.environ.get("REEL2NOTES_SPOT_KEY", "reel2notes-key")
-    serve_url = os.environ.get("REEL2NOTES_SERVE_URL", "http://16.112.191.77")
+    serve_url = os.environ.get("REEL2NOTES_SERVE_URL", "").strip()
 
     user_data = f"""#!/bin/bash
 set -uxo pipefail

@@ -2,16 +2,16 @@
   "buildCommand": "npx vite build --outDir dist",
   "outputDirectory": "dist",
   "rewrites": [
-    { "source": "/health", "destination": "http://16.112.191.77/health" },
-    { "source": "/jobs", "destination": "http://16.112.191.77/jobs" },
-    { "source": "/jobs/(.*)", "destination": "http://16.112.191.77/jobs/$1" },
-    { "source": "/notes", "destination": "http://16.112.191.77/notes" },
-    { "source": "/notes/(.*)", "destination": "http://16.112.191.77/notes/$1" },
-    { "source": "/upload", "destination": "http://16.112.191.77/upload" },
-    { "source": "/upload-url", "destination": "http://16.112.191.77/upload-url" },
-    { "source": "/search", "destination": "http://16.112.191.77/search" },
-    { "source": "/run", "destination": "http://16.112.191.77/run" },
-    { "source": "/api/(.*)", "destination": "http://16.112.191.77/api/$1" },
+    { "source": "/health", "destination": "https://YOUR_API_HOST/health" },
+    { "source": "/jobs", "destination": "https://YOUR_API_HOST/jobs" },
+    { "source": "/jobs/(.*)", "destination": "https://YOUR_API_HOST/jobs/$1" },
+    { "source": "/notes", "destination": "https://YOUR_API_HOST/notes" },
+    { "source": "/notes/(.*)", "destination": "https://YOUR_API_HOST/notes/$1" },
+    { "source": "/upload", "destination": "https://YOUR_API_HOST/upload" },
+    { "source": "/upload-url", "destination": "https://YOUR_API_HOST/upload-url" },
+    { "source": "/search", "destination": "https://YOUR_API_HOST/search" },
+    { "source": "/run", "destination": "https://YOUR_API_HOST/run" },
+    { "source": "/api/(.*)", "destination": "https://YOUR_API_HOST/api/$1" },
     { "source": "/(.*)", "destination": "/index.html" }
   ]
 }
