@@ -3,17 +3,17 @@
   "buildCommand": "",
   "outputDirectory": ".",
   "rewrites": [
-    { "source": "/health", "destination": "http://YOUR_API_HOST/health" },
-    { "source": "/jobs", "destination": "http://YOUR_API_HOST/jobs" },
-    { "source": "/jobs/(.*)", "destination": "http://YOUR_API_HOST/jobs/$1" },
-    { "source": "/notes", "destination": "http://YOUR_API_HOST/notes" },
-    { "source": "/notes/(.*)", "destination": "http://YOUR_API_HOST/notes/$1" },
-    { "source": "/upload", "destination": "http://YOUR_API_HOST/upload" },
-    { "source": "/upload-url", "destination": "http://YOUR_API_HOST/upload-url" },
-    { "source": "/search", "destination": "http://YOUR_API_HOST/search" },
-    { "source": "/run", "destination": "http://YOUR_API_HOST/run" },
-    { "source": "/export-anki", "destination": "http://YOUR_API_HOST/export-anki" },
-    { "source": "/api/(.*)", "destination": "http://YOUR_API_HOST/api/$1" },
+    { "source": "/health", "destination": "https://YOUR_API_HOST/health" },
+    { "source": "/jobs", "destination": "https://YOUR_API_HOST/jobs" },
+    { "source": "/jobs/(.*)", "destination": "https://YOUR_API_HOST/jobs/$1" },
+    { "source": "/notes", "destination": "https://YOUR_API_HOST/notes" },
+    { "source": "/notes/(.*)", "destination": "https://YOUR_API_HOST/notes/$1" },
+    { "source": "/upload", "destination": "https://YOUR_API_HOST/upload" },
+    { "source": "/upload-url", "destination": "https://YOUR_API_HOST/upload-url" },
+    { "source": "/search", "destination": "https://YOUR_API_HOST/search" },
+    { "source": "/run", "destination": "https://YOUR_API_HOST/run" },
+    { "source": "/export-anki", "destination": "https://YOUR_API_HOST/export-anki" },
+    { "source": "/api/(.*)", "destination": "https://YOUR_API_HOST/api/$1" },
     { "source": "/(.*)", "destination": "/index.html" }
   ]
 }
